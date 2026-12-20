@@ -1,0 +1,40 @@
+name: Build worker bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build bundle
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=dist
+      - name: Split bundle
+        run: |
+          mkdir -p chunks
+          BUNDLE=$(find dist -maxdepth 1 -type f -name '*.js' | head -n 1)
+          echo "bundle=$BUNDLE"
+          ls -l "$BUNDLE"
+          split -b 30000 -d -a 3 "$BUNDLE" chunks/part-
+          ls chunks | wc -l
+      - name: Push chunks to bundle branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan bundle
+          git rm -rf --cached .
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name chunks -exec rm -rf {} +
+          git add -A
+          git commit -m "bundle ${GITHUB_SHA}"
+          git push -f origin bundle
