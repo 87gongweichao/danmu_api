@@ -21,6 +21,13 @@ export const onRequest = async (context) => {
     }
 
     fullUrl = new URL(targetUrl, baseUrl).toString();
+    // 若配置了对外域名，则重写主机名与协议（EdgeOne 内部 Host 不是公网域名）
+    if (env && env.DANMU_API_PUBLIC_HOST) {
+      const u = new URL(fullUrl);
+      u.host = env.DANMU_API_PUBLIC_HOST;
+      u.protocol = 'https:';
+      fullUrl = u.toString();
+    }
     console.log('Request fullUrl:', fullUrl);
   } catch (error) {
     console.error('URL Construction Error:', error);
