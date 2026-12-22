@@ -1,0 +1,835 @@
+    const routeRule = document.getElementById('merge-route-rule').value.trim();
+
+    if (!secEntity || !primEntity) {
+        customAlert('\u526F\u6E90\u5B9E\u4F53\u548C\u4E3B\u6E90\u5B9E\u4F53\u4E0D\u80FD\u4E3A\u7A7A');
+        return;
+    }
+
+    let rule = secEntity + ' ' + action + ' ' + primEntity;
+    if (action === '->' && routeRule) {
+        rule += ' | ' + routeRule;
+    }
+
+    const textarea = document.getElementById('text-value');
+    const current = textarea.value.trim();
+
+    if (current && !current.endsWith(';')) {
+        textarea.value = current + ';' + rule;
+    } else {
+        textarea.value = current ? current + rule : rule;
+    }
+
+    // \u6E05\u7A7A\u8868\u5355
+    document.getElementById('merge-sec-entity').value = '';
+    document.getElementById('merge-prim-entity').value = '';
+    document.getElementById('merge-route-rule').value = '';
+
+    toggleMergeRulePanel();
+}
+
+// \u9012\u589E/\u9012\u51CF\u6570\u5B57\u8F93\u5165
+function adjustNumber(delta) {
+    const display = document.getElementById('num-value');
+    const slider = document.getElementById('num-slider');
+    let value = parseInt(display.textContent) + delta;
+
+    value = Math.max(parseInt(slider.min), Math.min(parseInt(slider.max), value));
+
+    display.textContent = value;
+    slider.value = value;
+}
+
+// \u66F4\u65B0\u6570\u5B57\u663E\u793A
+function updateNumberDisplay(value) {
+    document.getElementById('num-value').textContent = value;
+}
+
+// \u9009\u62E9\u6807\u7B7E
+function selectTag(element) {
+    document.querySelectorAll('.tag-option').forEach(el => el.classList.remove('selected'));
+    element.classList.add('selected');
+}
+
+// \u66F4\u65B0\u6807\u7B7E\u9009\u9879
+function updateTagOptions() {
+    const input = document.getElementById('select-options');
+    const options = input.value.split(',').map(s => s.trim()).filter(s => s);
+    const container = document.getElementById('tag-selector');
+
+    container.innerHTML = options.map(opt => \`
+        <div class="tag-option" data-value="\${escapeHtml(String(opt))}" onclick="selectTag(this)">
+            \${opt}
+        </div>
+    \`).join('');
+}
+
+// \u7EDF\u4E00\u7684\u72B6\u6001\u68C0\u67E5\u51FD\u6570
+function getSelectedTagElements() {
+    const container = document.getElementById('selected-tags');
+    if (!container) return [];
+
+    return Array.from(container.children).filter(element =>
+        element.classList.contains('selected-tag') && !element.dataset.dragGhost
+    );
+}
+
+function updateTagStates() {
+    // \u786E\u4FDD DOM \u5143\u7D20\u5B58\u5728\uFF0C\u9632\u6B62\u5728\u6E32\u67D3\u8FC7\u7A0B\u4E2D\u88AB\u8C03\u7528\u51FA\u9519
+    // \u786E\u4FDD\u5F53\u524D\u7F16\u8F91\u914D\u7F6E\u5B58\u5728
+    if (!editingKeyName) return;
+
+    const currentKey = editingKeyName;
+    const isMergeSourcePairs = currentKey === 'MERGE_SOURCE_PAIRS';
+    const preventDuplicateSources = currentKey === 'SOURCE_ORDER' || currentKey === 'PLATFORM_ORDER';
+    // 1. \u83B7\u53D6\u5F53\u524D\u6682\u5B58\u533A\u4E2D\u7684Token (\u9632\u6B62\u540C\u7EC4\u5185\u91CD\u590D)
+    const stagingTokens = new Set(stagingTags);
+    
+    // 2. \u83B7\u53D6\u5DF2\u786E\u8BA4\u7684 Selected Tags (\u4EC5\u5728\u975E\u5408\u5E76\u6A21\u5F0F\u4E0B\u9700\u8981\u68C0\u67E5)
+    const selectedTagElements = getSelectedTagElements();
+    // PLATFORM_ORDER \u7684\u5DF2\u9009\u9879\u53EF\u80FD\u662F dandan&animeko\uFF0C\u9700\u8981\u5C06\u7EC4\u5408\u62C6\u5F00\u540E\u518D\u5224\u65AD\u6E90\u662F\u5426\u5DF2\u6DFB\u52A0\u3002
+    const selectedSourceTokens = new Set(
+        selectedTagElements.flatMap(element =>
+            String(element.dataset.value || '').split('&').map(value => value.trim()).filter(Boolean)
+        )
+    );
+
+    // 3. \u66F4\u65B0\u6240\u6709\u53EF\u9009\u9879\u7684\u72B6\u6001
+    const availableTags = document.querySelectorAll('.available-tag');
+    availableTags.forEach(tag => {
+        const value = tag.dataset.value;
+        let shouldDisable = false;
+
+        if (isMergeMode) {
+            // [\u5408\u5E76\u6A21\u5F0F\u903B\u8F91]
+            // \u4EC5\u7981\u6B62\u540C\u4E00\u5408\u5E76\u7EC4\u5185\u91CD\u590D\uFF1A\u5DF2\u9009\u9879\u9700\u4FDD\u6301\u53EF\u9009\u53D6\uFF0C\u624D\u80FD\u628A\u5DF2\u9009\u6E90\u7EC4\u5408\u6210\u5408\u5E76\u7EC4\u3002
+            if (stagingTokens.has(value)) {
+                shouldDisable = true;
+            }
+        } else {
+            // [\u666E\u901A\u6A21\u5F0F\u903B\u8F91]
+            // \u6392\u5E8F\u914D\u7F6E\u6309\u7EC4\u6210\u6E90\u5224\u65AD\uFF0C\u5176\u4ED6\u591A\u9009\u914D\u7F6E\u4FDD\u6301\u5B8C\u6574\u503C\u7CBE\u51C6\u5339\u914D\u3002
+            const isAlreadySelected = preventDuplicateSources
+                ? selectedSourceTokens.has(value)
+                : selectedTagElements.some(el => el.dataset.value === value);
+            if (isAlreadySelected) {
+                shouldDisable = true;
+            }
+
+            // \u7279\u6B8A\u60C5\u51B5\uFF1A\u5982\u679C\u662F MERGE_SOURCE_PAIRS \u4F46\u6CA1\u5F00\u5408\u5E76\u6A21\u5F0F\uFF0C\u4E14\u8FD8\u6CA1\u88AB\u9009\uFF0C\u4E5F\u7981\u7528\uFF08\u5F3A\u8FEB\u7528\u6237\u5F00\u5F00\u5173\uFF09
+            if (isMergeSourcePairs && !isAlreadySelected) {
+                shouldDisable = true;
+            }
+        }
+
+        if (shouldDisable) {
+            tag.classList.add('disabled');
+        } else {
+            tag.classList.remove('disabled');
+        }
+    });
+}
+
+// \u6DFB\u52A0\u5DF2\u9009\u6807\u7B7E
+function addSelectedTag(element) {
+    const value = element.dataset.value;
+
+    if (element.classList.contains('disabled')) return;
+
+    if (isMergeMode) {
+        if (!stagingTags.includes(value)) {
+            stagingTags.push(value);
+            renderStagingArea();
+            updateTagStates(); // \u7ACB\u5373\u66F4\u65B0\u72B6\u6001 (\u8BE5\u9009\u9879\u53D8\u7070\uFF0C\u9632\u6B62\u540C\u7EC4\u91CD\u590D)
+        }
+        return;
+    }
+    
+    const container = document.getElementById('selected-tags');
+
+    // \u79FB\u9664empty\u7C7B
+    container.classList.remove('empty');
+
+    // \u521B\u5EFA\u65B0\u6807\u7B7E
+    const tag = document.createElement('div');
+    tag.className = 'selected-tag';
+    tag.draggable = true;
+    tag.dataset.value = value;
+    tag.innerHTML = \`
+        <span class="tag-text">\${escapeHtml(String(value))}</span>
+        <button type="button" class="remove-btn" onclick="removeSelectedTag(this)">\xD7</button>
+    \`;
+
+    container.appendChild(tag);
+    updateTagStates(); // \u7ACB\u5373\u66F4\u65B0\u72B6\u6001
+    setupDragAndDrop();
+}
+
+// \u79FB\u9664\u5DF2\u9009\u6807\u7B7E
+function removeSelectedTag(button) {
+    const tag = button.parentElement;
+    tag.remove();
+
+    const container = document.getElementById('selected-tags');
+    if (container.children.length === 0) {
+        container.classList.add('empty');
+    }
+
+    updateTagStates(); // \u79FB\u9664\u540E\u7ACB\u5373\u91CA\u653E\u72B6\u6001
+    setupDragAndDrop();
+}
+
+// \u66F4\u65B0\u591A\u9009\u9009\u9879
+function updateMultiOptions() {
+    const input = document.getElementById('multi-options');
+    const options = input.value.split(',').map(s => s.trim()).filter(s => s);
+
+    const container = document.getElementById('available-tags');
+    container.innerHTML = options.map(opt => {
+        return \`
+            <div class="available-tag"
+                 data-value="\${escapeHtml(String(opt))}" onclick="addSelectedTag(this)">
+                \${opt}
+            </div>
+        \`;
+    }).join('');
+    
+    updateTagStates(); // \u521D\u59CB\u5316\u65F6\u66F4\u65B0\u72B6\u6001
+}
+
+// \u5207\u6362\u5408\u5E76\u6A21\u5F0F
+function toggleMergeMode() {
+    isMergeMode = !isMergeMode;
+    const btn = document.getElementById('merge-mode-toggle');
+    const stagingArea = document.getElementById('staging-area');
+
+    if (isMergeMode) {
+        btn.classList.add('active');
+        btn.innerHTML = uiIcon('unlink') + ' \u5408\u5E76\u6A21\u5F0F';
+        stagingArea.classList.add('active');
+        renderStagingArea();
+    } else {
+        btn.classList.remove('active');
+        btn.innerHTML = uiIcon('link') + ' \u5408\u5E76\u6A21\u5F0F';
+        stagingArea.classList.remove('active');
+        stagingTags = [];
+    }
+    
+    // \u5207\u6362\u6A21\u5F0F\u65F6\u7ACB\u5373\u5237\u65B0\u6240\u6709\u53EF\u9009\u9879\u72B6\u6001
+    updateTagStates();
+}
+
+// \u6E32\u67D3\u6682\u5B58\u533A
+function renderStagingArea() {
+    const container = document.getElementById('staging-area');
+    const confirmBtn = container.querySelector('.confirm-merge-btn');
+    
+    while (container.firstChild && container.firstChild !== confirmBtn) {
+        container.removeChild(container.firstChild);
+    }
+
+    if (stagingTags.length === 0) {
+        const hint = document.createElement('span');
+        hint.textContent = '\u8BF7\u70B9\u51FB\u4E0B\u65B9\u9009\u9879\u8FDB\u884C\u7EC4\u5408...';
+        hint.style.color = '#666';
+        hint.style.fontSize = '12px';
+        container.insertBefore(hint, confirmBtn);
+        confirmBtn.disabled = true;
+    } else {
+        stagingTags.forEach((tag, index) => {
+            if (index > 0) {
+                const sep = document.createElement('span');
+                sep.className = 'staging-separator';
+                sep.textContent = '&';
+                container.insertBefore(sep, confirmBtn);
+            }
+            const tagEl = document.createElement('div');
+            tagEl.className = 'staging-tag';
+            tagEl.draggable = true;
+            tagEl.dataset.value = tag;
+            tagEl.dataset.index = index;
+            tagEl.innerHTML = \`\${tag}<span class="remove-btn" onclick="removeFromStaging(\${index})">\xD7</span>\`;
+            container.insertBefore(tagEl, confirmBtn);
+        });
+        confirmBtn.disabled = false;
+        setupStagingDragAndDrop();
+    }
+}
+
+// \u4ECE\u6682\u5B58\u533A\u79FB\u9664
+function removeFromStaging(index) {
+    stagingTags.splice(index, 1);
+    renderStagingArea();
+    updateTagStates(); // \u79FB\u9664\u540E\u5237\u65B0\u72B6\u6001
+}
+
+// \u786E\u8BA4\u6DFB\u52A0\u5408\u5E76\u7EC4
+function confirmMergeGroup() {
+    if (stagingTags.length === 0) return;
+    const groupValue = stagingTags.join('&');
+    const container = document.getElementById('selected-tags');
+    container.classList.remove('empty');
+
+    const tag = document.createElement('div');
+    tag.className = 'selected-tag';
+    tag.draggable = true;
+    tag.dataset.value = groupValue;
+    tag.innerHTML = \`<span class="tag-text">\${groupValue}</span><button type="button" class="remove-btn" onclick="removeSelectedTag(this)">\xD7</button>\`;
+    
+    container.appendChild(tag);
+    setupDragAndDrop();
+    
+    stagingTags = []; // \u6E05\u7A7A\u6682\u5B58\u533A
+    renderStagingArea();
+    updateTagStates(); // \u5173\u952E\uFF1A\u786E\u8BA4\u540E\u7ACB\u5373\u91CD\u65B0\u8BA1\u7B97\u6240\u6709\u53EF\u9009\u9879\u7684\u7981\u7528\u72B6\u6001 (\u91CD\u7F6E\u4E3A\u53EF\u7528)
+}
+
+// \u8BBE\u7F6E\u6682\u5B58\u533A\u62D6\u653E\u529F\u80FD
+function setupStagingDragAndDrop() {
+    const container = document.getElementById('staging-area');
+    const tags = container.querySelectorAll('.staging-tag');
+    
+    tags.forEach(tag => {
+        tag.addEventListener('dragstart', handleStagingDragStart);
+        tag.addEventListener('dragend', handleStagingDragEnd);
+        tag.addEventListener('dragover', handleStagingDragOver);
+        tag.addEventListener('drop', handleStagingDrop);
+        tag.addEventListener('dragenter', handleStagingDragEnter);
+        tag.addEventListener('dragleave', handleStagingDragLeave);
+        
+        tag.addEventListener('touchstart', handleStagingTouchStart);
+        tag.addEventListener('touchmove', handleStagingTouchMove);
+        tag.addEventListener('touchend', handleStagingTouchEnd);
+        tag.addEventListener('touchcancel', handleStagingTouchCancel);
+    });
+}
+
+let stagingDraggedElement = null;
+
+function handleStagingDragStart(e) {
+    stagingDraggedElement = this;
+    this.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+}
+
+function handleStagingDragEnd(e) {
+    this.classList.remove('dragging');
+    document.querySelectorAll('.staging-tag').forEach(tag => {
+        tag.classList.remove('drag-over');
+    });
+    stagingDraggedElement = null;
+}
+
+function handleStagingDragOver(e) {
+    if (e.preventDefault) {
+        e.preventDefault();
+    }
+    e.dataTransfer.dropEffect = 'move';
+    return false;
+}
+
+function handleStagingDragEnter(e) {
+    if (this !== stagingDraggedElement) {
+        this.classList.add('drag-over');
+    }
+}
+
+function handleStagingDragLeave(e) {
+    this.classList.remove('drag-over');
+}
+
+function handleStagingDrop(e) {
+    if (e.stopPropagation) {
+        e.stopPropagation();
+    }
+
+    if (stagingDraggedElement !== this) {
+        const draggedIndex = parseInt(stagingDraggedElement.dataset.index);
+        const targetIndex = parseInt(this.dataset.index);
+        
+        const [movedItem] = stagingTags.splice(draggedIndex, 1);
+        stagingTags.splice(targetIndex, 0, movedItem);
+        
+        renderStagingArea();
+    }
+
+    this.classList.remove('drag-over');
+    return false;
+}
+
+function handleStagingTouchStart(e) {
+    if (e.target.classList.contains('remove-btn')) {
+        return;
+    }
+    
+    e.preventDefault();
+    stagingDraggedElement = this;
+    this.classList.add('dragging');
+    
+    this.style.transform = 'rotate(5deg)';
+    this.style.opacity = '0.8';
+    this.style.zIndex = '1000';
+}
+
+function handleStagingTouchMove(e) {
+    if (!stagingDraggedElement) return;
+    e.preventDefault();
+    
+    const touch = e.touches[0];
+    const elementRect = stagingDraggedElement.getBoundingClientRect();
+    
+    if (!document.getElementById('staging-touch-drag-ghost')) {
+        const ghostElement = stagingDraggedElement.cloneNode(true);
+        ghostElement.id = 'staging-touch-drag-ghost';
+        ghostElement.style.position = 'fixed';
+        ghostElement.style.left = '0';
+        ghostElement.style.top = '0';
+        ghostElement.style.pointerEvents = 'none';
+        ghostElement.style.zIndex = '9999';
+        ghostElement.style.transform = 'translate(' + (touch.clientX - (elementRect.width / 2)) + 'px, ' + (touch.clientY - (elementRect.height / 2)) + 'px) rotate(5deg)';
+        ghostElement.style.opacity = '0.8';
+        ghostElement.style.boxSizing = 'border-box';
+        ghostElement.style.width = elementRect.width + 'px';
+        ghostElement.style.height = elementRect.height + 'px';
+        document.body.appendChild(ghostElement);
+    } else {
+        const ghostElement = document.getElementById('staging-touch-drag-ghost');
+        ghostElement.style.transform = 'translate(' + (touch.clientX - (elementRect.width / 2)) + 'px, ' + (touch.clientY - (elementRect.height / 2)) + 'px) rotate(5deg)';
+    }
+    
+    const container = document.getElementById('staging-area');
+    const tags = Array.from(container.querySelectorAll('.staging-tag')).filter(tag => tag !== stagingDraggedElement);
+    let targetElement = null;
+    
+    for (const tag of tags) {
+        const rect = tag.getBoundingClientRect();
+        if (touch.clientX >= rect.left && touch.clientX <= rect.right &&
+            touch.clientY >= rect.top && touch.clientY <= rect.bottom) {
+            targetElement = tag;
+            break;
+        }
+    }
+    
+    document.querySelectorAll('.staging-tag').forEach(tag => {
+        if (tag !== stagingDraggedElement) {
+            tag.classList.remove('drag-over');
+        }
+    });
+    
+    if (targetElement) {
+        targetElement.classList.add('drag-over');
+    }
+}
+
+function handleStagingTouchEnd(e) {
+    if (!stagingDraggedElement) return;
+    e.preventDefault();
+    
+    const ghostElement = document.getElementById('staging-touch-drag-ghost');
+    if (ghostElement) {
+        document.body.removeChild(ghostElement);
+    }
+    
+    const touch = e.changedTouches[0];
+    const targetElement = document.elementFromPoint(touch.clientX, touch.clientY);
+    const targetTag = targetElement ? targetElement.closest('.staging-tag') : null;
+    
+    if (targetTag && targetTag !== stagingDraggedElement) {
+        const draggedIndex = parseInt(stagingDraggedElement.dataset.index);
+        const targetIndex = parseInt(targetTag.dataset.index);
+        
+        const [movedItem] = stagingTags.splice(draggedIndex, 1);
+        stagingTags.splice(targetIndex, 0, movedItem);
+        
+        renderStagingArea();
+    }
+    
+    stagingDraggedElement.style.transform = '';
+    stagingDraggedElement.style.opacity = '';
+    stagingDraggedElement.style.zIndex = '';
+    stagingDraggedElement.classList.remove('dragging');
+    
+    document.querySelectorAll('.staging-tag').forEach(tag => {
+        tag.classList.remove('drag-over');
+    });
+    
+    stagingDraggedElement = null;
+}
+
+function handleStagingTouchCancel(e) {
+    if (e && e.cancelable) e.preventDefault();
+
+    const ghostElement = document.getElementById('staging-touch-drag-ghost');
+    if (ghostElement) ghostElement.remove();
+
+    if (stagingDraggedElement) {
+        stagingDraggedElement.style.transform = '';
+        stagingDraggedElement.style.opacity = '';
+        stagingDraggedElement.style.zIndex = '';
+        stagingDraggedElement.classList.remove('dragging');
+    }
+
+    document.querySelectorAll('#staging-area .staging-tag').forEach(tag => {
+        tag.classList.remove('drag-over');
+    });
+    stagingDraggedElement = null;
+}
+
+// \u8BBE\u7F6E\u62D6\u653E\u529F\u80FD
+let draggedElement = null;
+let touchDragging = false;
+let touchDragFrame = null;
+
+function setupDragAndDrop() {
+    const container = document.getElementById('selected-tags');
+    if (!container) return;
+    if (container.dataset.dragEventsBound === 'true') return;
+
+    // \u4F7F\u7528\u4E8B\u4EF6\u59D4\u6258\uFF0C\u8BA9\u521D\u59CB\u6807\u7B7E\u548C\u8FD0\u884C\u65F6\u65B0\u589E\u6807\u7B7E\u8D70\u540C\u4E00\u5957\u62D6\u62FD\u751F\u547D\u5468\u671F\u3002
+    container.addEventListener('dragstart', handleDelegatedDragStart);
+    container.addEventListener('dragend', handleDelegatedDragEnd);
+    container.addEventListener('dragover', handleDelegatedDragOver);
+    container.addEventListener('drop', handleDelegatedDrop);
+    container.addEventListener('dragenter', handleDelegatedDragEnter);
+    container.addEventListener('dragleave', handleDelegatedDragLeave);
+    container.addEventListener('touchstart', handleDelegatedTouchStart, { passive: false });
+    container.dataset.dragEventsBound = 'true';
+}
+
+function getEventSelectedTag(e) {
+    const container = document.getElementById('selected-tags');
+    const tag = e.target && e.target.closest ? e.target.closest('.selected-tag') : null;
+    return tag && container && container.contains(tag) && !tag.dataset.dragGhost ? tag : null;
+}
+
+function handleDelegatedDragStart(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) handleDragStart.call(tag, e);
+}
+
+function handleDelegatedDragEnd(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) handleDragEnd.call(tag, e);
+}
+
+function handleDelegatedDragOver(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) {
+        handleDragOver.call(tag, e);
+    } else {
+        handleSelectedTagsContainerDragOver(e);
+    }
+}
+
+function handleDelegatedDrop(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) {
+        handleDrop.call(tag, e);
+    } else {
+        handleSelectedTagsContainerDrop(e);
+    }
+}
+
+function handleDelegatedDragEnter(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) handleDragEnter.call(tag, e);
+}
+
+function handleDelegatedDragLeave(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) handleDragLeave.call(tag, e);
+}
+
+function handleDelegatedTouchStart(e) {
+    const tag = getEventSelectedTag(e);
+    if (tag) handleTouchStart.call(tag, e);
+}
+
+function getSelectedDropTarget(clientX, clientY) {
+    const container = document.getElementById('selected-tags');
+    if (!container || !draggedElement) return null;
+
+    const pointElement = document.elementFromPoint(clientX, clientY);
+    const directTag = pointElement ? pointElement.closest('.selected-tag') : null;
+    if (directTag === draggedElement) return null;
+    if (directTag && container.contains(directTag) && !directTag.dataset.dragGhost) {
+        return { tag: directTag, direct: true };
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const insideContainer = clientX >= containerRect.left && clientX <= containerRect.right &&
+        clientY >= containerRect.top && clientY <= containerRect.bottom;
+    if (!insideContainer) return null;
+
+    const tags = getSelectedTagElements().filter(tag => tag !== draggedElement);
+    if (tags.length === 0) return { tag: null, direct: false };
+
+    let closestTag = tags[0];
+    let closestDistance = Infinity;
+    tags.forEach(tag => {
+        const rect = tag.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const distance = Math.pow(clientX - centerX, 2) + Math.pow(clientY - centerY, 2);
+        if (distance < closestDistance) {
+            closestDistance = distance;
+            closestTag = tag;
+        }
+    });
+
+    return { tag: closestTag, direct: false };
+}
+
+function moveSelectedTagToPoint(clientX, clientY) {
+    const container = document.getElementById('selected-tags');
+    const dropTarget = getSelectedDropTarget(clientX, clientY);
+    if (!container || !draggedElement || !dropTarget) return false;
+
+    const targetTag = dropTarget.tag;
+    if (!targetTag) {
+        container.appendChild(draggedElement);
+        return true;
+    }
+
+    const allTags = getSelectedTagElements();
+    const draggedIndex = allTags.indexOf(draggedElement);
+    const targetIndex = allTags.indexOf(targetTag);
+
+    if (dropTarget.direct) {
+        container.insertBefore(draggedElement, draggedIndex < targetIndex ? targetTag.nextSibling : targetTag);
+        return true;
+    }
+
+    const targetRect = targetTag.getBoundingClientRect();
+    const onSameRow = clientY >= targetRect.top && clientY <= targetRect.bottom;
+    const insertBefore = onSameRow
+        ? clientX < targetRect.left + targetRect.width / 2
+        : clientY < targetRect.top + targetRect.height / 2;
+    container.insertBefore(draggedElement, insertBefore ? targetTag : targetTag.nextSibling);
+    return true;
+}
+
+function handleSelectedTagsContainerDragOver(e) {
+    if (!draggedElement) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+}
+
+function handleSelectedTagsContainerDrop(e) {
+    const targetTag = e.target && e.target.closest ? e.target.closest('.selected-tag') : null;
+    if (!draggedElement || targetTag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveSelectedTagToPoint(e.clientX, e.clientY);
+}
+
+function handleDragStart(e) {
+    cleanupSelectedTagsTouchDrag();
+    draggedElement = this;
+    this.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+}
+
+function handleDragEnd(e) {
+    this.classList.remove('dragging');
+    getSelectedTagElements().forEach(tag => {
+        tag.classList.remove('drag-over');
+    });
+    draggedElement = null;
+}
+
+function handleDragOver(e) {
+    if (e.preventDefault) {
+        e.preventDefault();
+    }
+    e.dataTransfer.dropEffect = 'move';
+    return false;
+}
+
+function handleDragEnter(e) {
+    if (this !== draggedElement) {
+        this.classList.add('drag-over');
+    }
+}
+
+function handleDragLeave(e) {
+    this.classList.remove('drag-over');
+}
+
+function handleDrop(e) {
+    if (e.stopPropagation) {
+        e.stopPropagation();
+    }
+
+    if (draggedElement !== this) {
+        const container = document.getElementById('selected-tags');
+        const allTags = getSelectedTagElements();
+        const draggedIndex = allTags.indexOf(draggedElement);
+        const targetIndex = allTags.indexOf(this);
+
+        if (draggedIndex < targetIndex) {
+            this.parentNode.insertBefore(draggedElement, this.nextSibling);
+        } else {
+            this.parentNode.insertBefore(draggedElement, this);
+        }
+    }
+
+    this.classList.remove('drag-over');
+    return false;
+}
+
+// \u89E6\u6478\u62D6\u52A8\u4E8B\u4EF6\u5904\u7406
+function handleTouchStart(e) {
+    // \u68C0\u67E5\u70B9\u51FB\u7684\u662F\u5426\u662F\u5220\u9664\u6309\u94AE
+    if (e.target && e.target.closest && e.target.closest('.remove-btn')) {
+        // \u5982\u679C\u70B9\u51FB\u7684\u662F\u5220\u9664\u6309\u94AE\uFF0C\u5219\u4E0D\u6267\u884C\u62D6\u52A8\u64CD\u4F5C
+        return;
+    }
+    
+    // \u9632\u6B62\u9ED8\u8BA4\u7684\u89E6\u6478\u884C\u4E3A
+    e.preventDefault();
+    
+    // \u6A21\u62DF\u62D6\u52A8\u5F00\u59CB
+    cleanupSelectedTagsTouchDrag();
+    draggedElement = this;
+    this.classList.add('dragging');
+    touchDragging = true;
+    
+    // \u6DFB\u52A0\u62D6\u52A8\u6837\u5F0F
+    this.style.transform = 'rotate(5deg)';
+    this.style.opacity = '0.8';
+    this.style.zIndex = '1000';
+    
+    // \u6DFB\u52A0\u89E6\u6478\u79FB\u52A8\u548C\u7ED3\u675F\u4E8B\u4EF6\u76D1\u542C\u5668\u5230\u6587\u6863
+    document.addEventListener('touchmove', handleTouchMove, { passive: false });
+    document.addEventListener('touchend', handleTouchEnd, { passive: false });
+    document.addEventListener('touchcancel', handleTouchCancel, { passive: false });
+}
+
+function handleTouchMove(e) {
+    if (!touchDragging || !draggedElement) return;
+    
+    // \u9632\u6B62\u9ED8\u8BA4\u7684\u89E6\u6478\u884C\u4E3A
+    e.preventDefault();
+    
+    const touch = e.touches[0];
+    if (!touch) return;
+    const clientX = touch.clientX;
+    const clientY = touch.clientY;
+
+    if (touchDragFrame !== null && window.cancelAnimationFrame) {
+        window.cancelAnimationFrame(touchDragFrame);
+    }
+
+    const updatePreview = () => {
+        touchDragFrame = null;
+        if (!touchDragging || !draggedElement) return;
+
+        const elementRect = draggedElement.getBoundingClientRect();
+        let ghostElement = document.getElementById('touch-drag-ghost');
+        if (!ghostElement) {
+            ghostElement = draggedElement.cloneNode(true);
+            ghostElement.id = 'touch-drag-ghost';
+            ghostElement.dataset.dragGhost = 'true';
+            ghostElement.setAttribute('aria-hidden', 'true');
+            ghostElement.removeAttribute('draggable');
+            ghostElement.style.position = 'fixed';
+            ghostElement.style.left = '0';
+            ghostElement.style.top = '0';
+            ghostElement.style.pointerEvents = 'none';
+            ghostElement.style.zIndex = '9999';
+            ghostElement.style.opacity = '0.8';
+            ghostElement.style.boxSizing = 'border-box';
+            ghostElement.style.width = elementRect.width + 'px';
+            ghostElement.style.height = elementRect.height + 'px';
+            document.body.appendChild(ghostElement);
+        }
+        ghostElement.style.transform = 'translate(' + (clientX - (elementRect.width / 2)) + 'px, ' + (clientY - (elementRect.height / 2)) + 'px) rotate(5deg)';
+
+        const dropTarget = getSelectedDropTarget(clientX, clientY);
+        getSelectedTagElements().forEach(tag => {
+            if (tag !== draggedElement) tag.classList.remove('drag-over');
+        });
+        if (dropTarget && dropTarget.tag) dropTarget.tag.classList.add('drag-over');
+    };
+
+    if (window.requestAnimationFrame) {
+        touchDragFrame = window.requestAnimationFrame(updatePreview);
+    } else {
+        updatePreview();
+    }
+}
+
+function handleTouchEnd(e) {
+    if (!touchDragging || !draggedElement) return;
+    
+    // \u9632\u6B62\u9ED8\u8BA4\u7684\u89E6\u6478\u884C\u4E3A
+    e.preventDefault();
+    
+    const touch = e.changedTouches && e.changedTouches[0];
+    if (touch) moveSelectedTagToPoint(touch.clientX, touch.clientY);
+    cleanupSelectedTagsTouchDrag();
+}
+
+function handleTouchCancel(e) {
+    if (e && e.cancelable) e.preventDefault();
+    cleanupSelectedTagsTouchDrag();
+}
+
+function cleanupSelectedTagsTouchDrag() {
+    if (touchDragFrame !== null && window.cancelAnimationFrame) {
+        window.cancelAnimationFrame(touchDragFrame);
+    }
+    touchDragFrame = null;
+
+    const ghostElement = document.getElementById('touch-drag-ghost');
+    if (ghostElement) ghostElement.remove();
+
+    if (draggedElement && touchDragging) {
+        draggedElement.style.transform = '';
+        draggedElement.style.opacity = '';
+        draggedElement.style.zIndex = '';
+        draggedElement.classList.remove('dragging');
+    }
+    getSelectedTagElements().forEach(tag => tag.classList.remove('drag-over'));
+
+    touchDragging = false;
+    if (draggedElement && !draggedElement.classList.contains('dragging')) draggedElement = null;
+
+    document.removeEventListener('touchmove', handleTouchMove);
+    document.removeEventListener('touchend', handleTouchEnd);
+    document.removeEventListener('touchcancel', handleTouchCancel);
+}
+
+window.addEventListener('blur', cleanupSelectedTagsTouchDrag);
+
+// \u663E\u793A\u52A0\u8F7D\u906E\u7F69
+function showLoading(text, detail) {
+    document.getElementById('loading-text').textContent = text;
+    document.getElementById('loading-detail').textContent = detail;
+    document.getElementById('loading-overlay').classList.add('active');
+    document.getElementById('progress-container').classList.add('active');
+    updateProgress(0);
+}
+
+// \u9690\u85CF\u52A0\u8F7D\u906E\u7F69
+function hideLoading() {
+    document.getElementById('loading-overlay').classList.remove('active');
+    setTimeout(() => {
+        document.getElementById('progress-container').classList.remove('active');
+        updateProgress(0);
+    }, 300);
+}
+
+// \u66F4\u65B0\u52A0\u8F7D\u6587\u672C
+function updateLoadingText(text, detail) {
+    document.getElementById('loading-text').textContent = text;
+    document.getElementById('loading-detail').textContent = detail;
+}
+
+// \u66F4\u65B0\u8FDB\u5EA6\u6761
+function updateProgress(percent) {
+    document.getElementById('progress-bar').style.width = percent + '%';
+}
+
+function renderEnvNavigation() {
+    const nav

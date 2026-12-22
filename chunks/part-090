@@ -1,0 +1,601 @@
+BA1\u53C8\u6709\u5224\u5B9A\u65F6\uFF0C\u8BF4\u660E\u7EDF\u8BA1\u4E2D\u7684\u5254\u9664\u6570\u91CF\u7531\u5224\u5B9A\u660E\u7EC6\u5C55\u5F00
+    const hasDecision = changes.some(function (change) { return change.kind === 'decision'; });
+    const items = changes.map(function (change, index) {
+        // \u4EC5\u547D\u4E2D/\u672A\u547D\u4E2D\u53EF\u5224\u5B9A\u7684\u914D\u7F6E\u5C55\u793A\u5FBD\u6807\uFF0C\u952E\u503C\u6362\u7B97\u7C7B\u914D\u7F6E\u4E0D\u5C55\u793A
+        // \u5224\u5B9A\u7C7B\u8BB0\u5F55\u6CA1\u6709\u5254\u9664\u9879\u65F6\u4E0D\u5C55\u793A\u300C\u672A\u547D\u4E2D\u300D\uFF0C\u907F\u514D\u4E0E\u4FDD\u7559\u6570\u5E76\u5217\u4EA7\u751F\u77DB\u76FE
+        const hitBadge = (typeof change.hit === 'boolean' && (change.kind !== 'decision' || change.hit))
+            ? (change.hit
+                ? '<span class="id-change-hit id-change-hit-yes">\u547D\u4E2D</span>'
+                : '<span class="id-change-hit id-change-hit-no">\u672A\u547D\u4E2D</span>')
+            : '';
+        const summary = change.summary
+            ? '<div class="id-change-summary">' + escapeHtml(change.summary) + '</div>' : '';
+        const crossRef = change.kind === 'stats' && hasDecision
+            ? '<div class="id-change-cross-ref">\u5254\u9664\u7684\u5019\u9009\u7531\u4E0B\u65B9\u7684\u5224\u5B9A\u8BB0\u5F55\u9010\u6761\u8BF4\u660E</div>' : '';
+        // \u7EDF\u8BA1\u4E0E\u5224\u5B9A\u7C7B\u8BB0\u5F55\u5C55\u793A\u6761\u4EF6\u4E0E\u660E\u7EC6\uFF0C\u53EA\u6709\u503C\u88AB\u6539\u5199\u7684\u8BB0\u5F55\u624D\u5C55\u793A\u5904\u7406\u524D\u540E
+        const head = change.kind === 'stats' || change.kind === 'decision'
+            ? renderChangeContext(change)
+            : renderChangeFlow(change, stepIndex, index);
+        const body = head + (change.table ? renderChangeTable(change.table) : '');
+        // \u6807\u9898\u5224\u5B9A\u53EA\u662F\u4F17\u591A\u8FC7\u6EE4\u73AF\u8282\u4E4B\u4E00\uFF0C\u547D\u4E2D\u4E0D\u4EE3\u8868\u8FDB\u5165\u6700\u7EC8\u7ED3\u679C\uFF0C\u7528\u51C6\u786E\u63AA\u8F9E\u907F\u514D\u8BEF\u5BFC
+        const isDecision = change.kind === 'decision';
+        const kept = renderChangeItems(isDecision ? '\u6807\u9898\u547D\u4E2D' : '\u4FDD\u7559', change.kept, change.keptCount, 'kept');
+        const removed = renderChangeItems(isDecision ? '\u6807\u9898\u672A\u547D\u4E2D' : '\u5254\u9664', change.removed, change.removedCount, 'removed');
+        // \u5224\u5B9A\u4E0D\u5BF9\u5E94\u5177\u4F53\u914D\u7F6E\u9879\uFF08\u5982\u9ED8\u8BA4\u5339\u914D\u89C4\u5219\uFF09\u65F6\u53EA\u5C55\u793A\u8BF4\u660E\u6587\u5B57
+        const configBadge = change.config
+            ? '<span class="id-change-config">' + escapeHtml(change.config) + '</span>' : '';
+        return '<div class="id-change">' +
+            // \u914D\u7F6E\u540D\u4E0E\u8BF4\u660E\u5904\u4E8E\u540C\u4E00\u884C\u5185\u6587\u672C\u6D41\uFF0C\u9009\u4E2D\u590D\u5236\u65F6\u4FDD\u6301\u4E00\u53E5\u8BDD\u800C\u4E0D\u88AB\u6362\u884C\u62C6\u5F00
+            '<div class="id-change-head">' +
+            '<span class="id-change-title">' + configBadge +
+            (configBadge ? ' ' : '') +
+            '<span class="id-change-label">' + escapeHtml(change.label || '') + '</span></span>' + hitBadge + '</div>' +
+            summary + crossRef + body + kept + removed + '</div>';
+    }).join('');
+    return '<div class="id-changes"><div class="id-changes-title">\u914D\u7F6E\u751F\u6548\u4E0E\u8FC7\u6EE4\u5224\u5B9A</div>' + items + '</div>';
+}
+
+// \u8BB0\u5F55\u6761\u4EF6\uFF1A\u68C0\u7D22\u6216\u5224\u5B9A\u6240\u4F9D\u636E\u7684\u8F93\u5165\uFF0C\u4E0D\u6784\u6210\u5904\u7406\u524D\u540E\u5173\u7CFB
+function renderChangeContext(change) {
+    if (!change.context) return '';
+    const label = change.kind === 'decision' ? '\u5224\u5B9A\u6761\u4EF6' : '\u68C0\u7D22\u6761\u4EF6';
+    return '<div class="id-change-context">' +
+        '<span class="id-change-context-label">' + label + '</span>' +
+        renderDetailFields(change.context) + '</div>';
+}
+
+// \u5904\u7406\u524D \u2192 \u5904\u7406\u540E\uFF1A\u5BF9\u8C61\u6309\u5B57\u6BB5\u4E2D\u6587\u540D\u5C55\u793A\uFF0C\u6807\u91CF\u6309\u539F\u6587\u5C55\u793A
+function renderChangeFlow(change, stepIndex, index) {
+    if (change.before === undefined && change.after === undefined) return '';
+    const beforeId = 'id-change-before-' + stepIndex + '-' + index;
+    const afterId = 'id-change-after-' + stepIndex + '-' + index;
+    return '<div class="id-change-flow">' +
+        '<div class="id-change-side"><span class="id-change-side-label">\u5904\u7406\u524D</span><div class="id-change-flow-value">' +
+        renderDetailValue(change.before, beforeId) + '</div></div>' +
+        '<span class="id-change-arrow">\u2192</span>' +
+        '<div class="id-change-side"><span class="id-change-side-label">\u5904\u7406\u540E</span><div class="id-change-flow-value">' +
+        renderDetailValue(change.after, afterId) + '</div></div></div>';
+}
+
+// \u7ED3\u6784\u5316\u8868\u683C\uFF1A\u5217\u540D\u7531\u540E\u7AEF\u7ED9\u51FA\u4E2D\u6587\u8868\u5934\uFF0C\u9010\u884C\u5C55\u793A\u6BCF\u4E2A\u6E90 / \u6BCF\u6761\u89C4\u5219\u7684\u5B9E\u9645\u7ED3\u679C
+function renderChangeTable(table) {
+    const columns = table.columns || [];
+    const rows = table.rows || [];
+    if (columns.length === 0 || rows.length === 0) return '';
+    // \u6309\u6574\u5217\u5224\u5B9A\u6570\u503C\u5217\uFF1A\u8868\u5934\u4E0E\u6240\u6709\u5355\u5143\u683C\u7528\u540C\u4E00\u5957\u5BF9\u9F50\uFF0C\u907F\u514D\u503C\u53F3\u5BF9\u9F50\u800C\u8868\u5934\u5DE6\u5BF9\u9F50\u7684\u9519\u4F4D
+    const numericColumns = new Set(columns.filter(function (column) {
+        return rows.some(function (row) { return typeof row[column] === 'number'; });
+    }));
+    const align = function (column) { return numericColumns.has(column) ? ' class="id-num"' : ''; };
+    const head = '<tr>' + columns.map(function (column) {
+        return '<th' + align(column) + '>' + escapeHtml(column) + '</th>';
+    }).join('') + '</tr>';
+    const body = rows.map(function (row) {
+        return '<tr>' + columns.map(function (column) {
+            const value = row[column];
+            const text = value === null || value === undefined ? '\u2014' : String(value);
+            return '<td' + align(column) + '>' + escapeHtml(text) + '</td>';
+        }).join('') + '</tr>';
+    }).join('');
+    return '<div class="id-change-table-wrap"><table class="id-change-table">' +
+        '<thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+}
+
+// \u6E32\u67D3\u4FDD\u7559/\u5254\u9664\u5019\u9009\u9879\uFF1B\u6761\u76EE\u53EF\u5E26\u5224\u5B9A\u539F\u56E0\u4E0E\u6765\u6E90
+function renderChangeItems(label, items, total, kind) {
+    const list = items || [];
+    if (list.length === 0 && !total) return '';
+    const rows = list.map(function (item) {
+        const aliases = item.aliases && item.aliases.length
+            ? '<span class="id-change-item-alias">\u522B\u540D\uFF1A' + item.aliases.map(escapeHtml).join('\u3001') + '</span>' : '';
+        const source = item.source
+            ? '<span class="id-change-item-source">' + escapeHtml(item.source) + '</span>' : '';
+        const reason = item.reason
+            ? '<span class="id-change-item-reason">' + escapeHtml(item.reason) + '</span>' : '';
+        return '<div class="id-change-item id-change-item-' + kind + '">' +
+            '<div class="id-change-item-main">' +
+            '<span class="id-change-item-text">' + escapeHtml(String(item.value)) + '</span>' +
+            (aliases ? ' ' + aliases : '') + (source ? ' ' + source : '') + '</div>' +
+            reason + '</div>';
+    }).join('');
+    const more = (typeof total === 'number' && total > list.length)
+        ? '<div class="id-change-more">\u53E6\u6709 ' + (total - list.length) + ' \u9879\u672A\u663E\u793A</div>' : '';
+    // \u9ED8\u8BA4\u6536\u8D77\uFF0C\u5C55\u5F00\u6309\u94AE\u663E\u793A\u6761\u76EE\u6570
+    return '<details class="id-change-items"><summary class="id-change-items-label">' + escapeHtml(label) +
+        (typeof total === 'number' ? ' ' + total : '') + '</summary>' + rows + more + '</details>';
+}
+
+// \u521D\u59CB\u5316\u8BF7\u6C42\u8BB0\u5F55\u754C\u9762
+function initRequestRecordsInterface() {
+    // \u9996\u6B21\u52A0\u8F7D\u65F6\u82E5\u5DF2\u5904\u4E8E\u8BF7\u6C42\u8BB0\u5F55\u9875\u5219\u76F4\u63A5\u5237\u65B0\uFF1B\u5207\u6362\u9875\u7B7E\u65F6\u7684\u5237\u65B0\u7531 main.js \u7684 switchSection \u5904\u7406
+    if (document.getElementById('request-records-section') &&
+        document.querySelector('.nav-btn[data-section="request-records"]') &&
+        document.querySelector('.nav-btn[data-section="request-records"]').classList.contains('active')) {
+        renderRequestRecords();
+    }
+}
+
+// \u9875\u9762\u52A0\u8F7D\u5B8C\u6210\u540E\u521D\u59CB\u5316
+document.addEventListener('DOMContentLoaded', function() {
+    if (typeof initRequestRecordsInterface === 'function') {
+        initRequestRecordsInterface();
+    }
+    
+    // \u6DFB\u52A0\u5237\u65B0\u6309\u94AE\u529F\u80FD
+    const refreshBtn = document.getElementById('refresh-request-records');
+    if (refreshBtn) {
+        refreshBtn.onclick = function() {
+            renderRequestRecords();
+        };
+    }
+
+});
+`;h();p();m();var cwe=`
+// \u5168\u5C40\u53D8\u91CF\u5B9A\u4E49
+let isMergeMode = false;
+let stagingTags = [];
+
+const UI_THEMES = {
+    lavender: '\u7ECF\u5178\u9ED8\u8BA4',
+    shinyo: '\u65B0\u53F6\u7EFF',
+    sakura: '\u54D4\u54E9\u7C89',
+    tianyi: '\u5929\u4F9D\u84DD',
+    hatsune: '\u521D\u97F3\u9752',
+    sakuragi: '\u6A31\u6728\u7EA2',
+    violet: '\u7F57\u5170\u7D2B',
+    amber: 'LCL\u6A58',
+};
+
+const UI_THEME_STORAGE_KEY = 'logvar_ui_theme';
+const UI_SCHEME_STORAGE_KEY = 'logvar_ui_color_scheme';
+
+// \u7CFB\u7EDF\u7BA1\u7406\u63A5\u53E3\u9700\u8981 ADMIN_TOKEN\uFF1A\u547D\u4E2D 401 \u65F6\u7ED9\u51FA\u7EDF\u4E00\u63D0\u793A\uFF0C\u907F\u514D\u88AB\u5F53\u6210\u666E\u901A\u5931\u8D25\u53CD\u590D\u91CD\u8BD5
+function isAdminAuthError(status, result) {
+    return status === 401 || (result && result.errorCode === 401);
+}
+
+function alertAdminTokenRequired() {
+    customAlert('\u7CFB\u7EDF\u7BA1\u7406\u63A5\u53E3\u9700\u8981\u6709\u6548\u7684 ADMIN_TOKEN\u3002\\n\\n\u8BF7\u5148\u5728\u670D\u52A1\u7AEF\u914D\u7F6E ADMIN_TOKEN\uFF0C\u518D\u901A\u8FC7 /{ADMIN_TOKEN}/ \u8BBF\u95EE\u672C\u9875\u540E\u91CD\u8BD5\u3002');
+}
+
+function getStoredTheme() {
+    try {
+        const theme = String(localStorage.getItem(UI_THEME_STORAGE_KEY) || '').toLowerCase();
+        return Object.prototype.hasOwnProperty.call(UI_THEMES, theme) ? theme : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function getStoredColorScheme() {
+    try { return localStorage.getItem(UI_SCHEME_STORAGE_KEY) || null; } catch(e) { return null; }
+}
+
+function storeColorScheme(scheme) {
+    try { localStorage.setItem(UI_SCHEME_STORAGE_KEY, scheme); } catch(e) {}
+}
+
+function storeTheme(theme) {
+    try { localStorage.setItem(UI_THEME_STORAGE_KEY, theme); return true; } catch (error) { return false; }
+}
+
+function applyTheme(theme) {
+    const normalizedTheme = String(theme || '').toLowerCase();
+    const selectedTheme = Object.prototype.hasOwnProperty.call(UI_THEMES, normalizedTheme) ? normalizedTheme : 'lavender';
+    document.body.dataset.theme = selectedTheme;
+    document.documentElement.dataset.theme = selectedTheme;
+
+    document.querySelectorAll('[data-theme-option]').forEach(button => {
+        const isSelected = button.dataset.themeOption === selectedTheme;
+        button.setAttribute('aria-checked', String(isSelected));
+    });
+
+    const label = document.getElementById('theme-current-label');
+    if (label) label.textContent = 'UI_THEME \xB7 ' + UI_THEMES[selectedTheme];
+    if (typeof updateColorSchemeToggle === 'function') updateColorSchemeToggle();
+    return selectedTheme;
+}
+
+function setThemeButtonsDisabled(disabled) {
+    document.querySelectorAll('[data-theme-option]').forEach(button => {
+        button.disabled = disabled;
+    });
+}
+
+async function selectTheme(theme) {
+    const selectedTheme = applyTheme(theme);
+    const storedLocally = storeTheme(selectedTheme);
+    setThemeButtonsDisabled(true);
+
+    try {
+        const result = await saveImportedConfigValue('UI_THEME', selectedTheme);
+        if (!result || !result.success) {
+            throw new Error(result?.message || '\u4FDD\u5B58\u5931\u8D25');
+        }
+
+        updateLocalImportedConfig('UI_THEME', selectedTheme);
+        renderEnvList();
+        addLog('\u754C\u9762\u4E3B\u9898\u5DF2\u4FDD\u5B58\u4E3A: ' + UI_THEMES[selectedTheme], 'success');
+    } catch (error) {
+        const localMessage = storedLocally ? '\uFF0C\u5DF2\u4FDD\u5B58\u5728\u5F53\u524D\u6D4F\u89C8\u5668' : '\uFF0C\u4EC5\u5728\u5F53\u524D\u9875\u9762\u751F\u6548';
+        addLog('\u4E91\u7AEF\u9ED8\u8BA4\u4E3B\u9898\u4FDD\u5B58\u5931\u8D25' + localMessage + ': ' + error.message, 'warn');
+        customAlert('\u4E3B\u9898\u5DF2\u5E94\u7528' + localMessage + '\u3002\u4E91\u7AEF\u9ED8\u8BA4\u4E3B\u9898\u4FDD\u5B58\u5931\u8D25: ' + error.message);
+    } finally {
+        setThemeButtonsDisabled(false);
+    }
+}
+
+const initialTheme = getStoredTheme() || document.body.dataset.theme;
+if (initialTheme) applyTheme(initialTheme);
+
+// \u5BFC\u51FA\u5F53\u524D\u7BA1\u7406\u5458\u53EF\u89C1\u7684\u73AF\u5883\u53D8\u91CF\u914D\u7F6E
+async function exportSystemConfig() {
+    try {
+        const response = await fetch(buildApiUrl('/api/config', true));
+        if (!response.ok) {
+            throw new Error('\u83B7\u53D6\u914D\u7F6E\u5931\u8D25: HTTP ' + response.status);
+        }
+
+        const config = await response.json();
+        const values = config.originalEnvVars || {};
+        const maskedKeys = Object.entries(values)
+            .filter(([, value]) => typeof value === 'string' && /^\\*+$/.test(value))
+            .map(([key]) => key);
+
+        if (maskedKeys.length > 0) {
+            customAlert('\u5F53\u524D\u9875\u9762\u6CA1\u6709\u6743\u9650\u8BFB\u53D6\u5B8C\u6574\u914D\u7F6E\uFF0C\u65E0\u6CD5\u5BFC\u51FA\u8131\u654F\u914D\u7F6E\u3002\u8BF7\u4F7F\u7528 ADMIN_TOKEN \u8BBF\u95EE\u7CFB\u7EDF\u914D\u7F6E\u3002');
+            return;
+        }
+
+        const exportData = {
+            format: 'danmu-api-config',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            values
+        };
+        const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const date = new Date().toISOString().slice(0, 10);
+        link.href = url;
+        link.download = 'danmu-api-config-' + date + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        addLog('\u914D\u7F6E\u6587\u4EF6\u5BFC\u51FA\u6210\u529F\uFF0C\u5171 ' + Object.keys(values).length + ' \u9879', 'success');
+    } catch (error) {
+        addLog('\u914D\u7F6E\u6587\u4EF6\u5BFC\u51FA\u5931\u8D25: ' + error.message, 'error');
+        customAlert('\u914D\u7F6E\u6587\u4EF6\u5BFC\u51FA\u5931\u8D25: ' + error.message);
+    }
+}
+
+// \u6253\u5F00\u914D\u7F6E\u6587\u4EF6\u9009\u62E9\u5668
+function triggerConfigImport() {
+    const input = document.getElementById('config-import-file');
+    if (!input) return;
+    input.value = '';
+    input.click();
+}
+
+function readConfigFile(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('\u8BFB\u53D6\u914D\u7F6E\u6587\u4EF6\u5931\u8D25'));
+        reader.readAsText(file, 'utf-8');
+    });
+}
+
+function normalizeImportedConfig(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('\u914D\u7F6E\u6587\u4EF6\u5FC5\u987B\u662F JSON \u5BF9\u8C61');
+    }
+
+    const values = data.values || data.variables || data.env || data;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) {
+        throw new Error('\u914D\u7F6E\u6587\u4EF6\u4E2D\u6CA1\u6709\u627E\u5230\u6709\u6548\u7684 values \u914D\u7F6E\u9879');
+    }
+
+    const reservedKeys = new Set(['format', 'version', 'exportedAt']);
+    const entries = [];
+    const invalidKeys = [];
+    const maskedKeys = [];
+
+    Object.entries(values).forEach(([rawKey, rawValue]) => {
+        const key = String(rawKey).trim();
+        if (reservedKeys.has(key)) return;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+            invalidKeys.push(key || '(\u7A7A\u952E\u540D)');
+            return;
+        }
+
+        if (rawValue !== null && typeof rawValue === 'object') {
+            invalidKeys.push(key + ' (\u503C\u5FC5\u987B\u662F\u6587\u672C\u3001\u6570\u5B57\u6216\u5E03\u5C14\u503C)');
+            return;
+        }
+
+        let value = rawValue === null ? '' : String(rawValue);
+        if (/^\\*+$/.test(value)) {
+            maskedKeys.push(key);
+            return;
+        }
+        if (key === 'UI_THEME') {
+            value = value.trim().toLowerCase() || 'lavender';
+            if (!Object.prototype.hasOwnProperty.call(UI_THEMES, value)) {
+                invalidKeys.push(key + ' (\u4E0D\u652F\u6301\u7684\u4E3B\u9898: ' + value + ')');
+                return;
+            }
+        }
+        entries.push({ key, value });
+    });
+
+    if (invalidKeys.length > 0) {
+        throw new Error('\u914D\u7F6E\u6587\u4EF6\u5305\u542B\u65E0\u6548\u9879\u76EE: ' + invalidKeys.slice(0, 8).join('\u3001'));
+    }
+    if (entries.length === 0) {
+        throw new Error(maskedKeys.length > 0 ? '\u914D\u7F6E\u6587\u4EF6\u4E2D\u7684\u503C\u5168\u90E8\u4E3A\u8131\u654F\u503C\uFF0C\u65E0\u6CD5\u5BFC\u5165' : '\u914D\u7F6E\u6587\u4EF6\u4E2D\u6CA1\u6709\u53EF\u5BFC\u5165\u7684\u914D\u7F6E');
+    }
+
+    // \u4EE4\u724C\u6700\u540E\u66F4\u65B0\uFF0C\u907F\u514D\u5BFC\u5165\u8FC7\u7A0B\u4E2D\u63D0\u524D\u5931\u53BB\u5F53\u524D\u9875\u9762\u6743\u9650\u3002
+    const importPriority = {
+        DEPLOY_PLATFROM_ACCOUNT: 10,
+        DEPLOY_PLATFROM_PROJECT: 11,
+        DEPLOY_PLATFROM_TOKEN: 12,
+        TOKEN: 20,
+        ADMIN_TOKEN: 30
+    };
+    entries.sort((a, b) => (importPriority[a.key] || 0) - (importPriority[b.key] || 0));
+
+    return { entries, maskedKeys };
+}
+
+async function saveImportedConfigValue(key, value) {
+    // \u7CFB\u7EDF\u7BA1\u7406\u63A5\u53E3\u5FC5\u987B\u643A\u5E26 ADMIN_TOKEN\uFF08buildApiUrl \u7B2C\u4E8C\u53C2\u6570\u4E3A true\uFF09
+    const request = (endpoint) => fetch(buildApiUrl(endpoint, true), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, value })
+    }).then(async response => ({ status: response.status, result: await response.json() }));
+
+    let { status, result } = await request('/api/env/set');
+    if (isAdminAuthError(status, result)) {
+        const hint = result?.errorMessage || '\u9700\u8981\u6709\u6548\u7684 ADMIN_TOKEN';
+        result = { ...result, success: false, message: hint, errorMessage: hint };
+        return result;
+    }
+    if (!result.success) {
+        ({ result } = await request('/api/env/add'));
+    }
+    return result;
+}
+
+function updateLocalImportedConfig(key, value) {
+    for (const items of Object.values(envVariables)) {
+        const item = items.find(entry => entry.key === key);
+        if (item) {
+            item.value = value;
+            return;
+        }
+    }
+
+    if (!envVariables.system) envVariables.system = [];
+    const isTheme = key === 'UI_THEME';
+    envVariables.system.push({
+        key,
+        value,
+        type: isTheme ? 'select' : 'text',
+        options: isTheme ? Object.keys(UI_THEMES) : [],
+        description: isTheme ? '\u7BA1\u7406\u754C\u9762\u4E3B\u9898' : '\u4ECE\u914D\u7F6E\u6587\u4EF6\u5BFC\u5165\u7684\u914D\u7F6E\u9879'
+    });
+}
+
+// \u8BFB\u53D6\u5E76\u6279\u91CF\u5BFC\u5165\u914D\u7F6E\u6587\u4EF6
+async function importSystemConfigFile(file) {
+    if (!file) return;
+
+    try {
+        const data = JSON.parse(await readConfigFile(file));
+        const { entries, maskedKeys } = normalizeImportedConfig(data);
+        const confirmed = await customConfirm(
+            '\u5373\u5C06\u8986\u76D6 ' + entries.length + ' \u9879\u73AF\u5883\u53D8\u91CF\u914D\u7F6E\uFF0C\u5BFC\u5165\u8FC7\u7A0B\u53EF\u80FD\u9700\u8981\u4E00\u4E9B\u65F6\u95F4\u3002\u662F\u5426\u7EE7\u7EED\uFF1F',
+            '\u786E\u8BA4\u5BFC\u5165\u914D\u7F6E'
+        );
+        if (!confirmed) return;
+
+        showLoading('\u6B63\u5728\u5BFC\u5165\u914D\u7F6E...', '\u51C6\u5907\u5BFC\u5165 ' + entries.length + ' \u9879');
+        const failed = [];
+
+        for (let i = 0; i < entries.length; i++) {
+            const { key, value } = entries[i];
+            updateLoadingText('\u6B63\u5728\u5BFC\u5165\u914D\u7F6E...', (i + 1) + '/' + entries.length + '  ' + key);
+            try {
+                const result = await saveImportedConfigValue(key, value);
+                if (!result || !result.success) {
+                    failed.push(key + ': ' + (result?.message || '\u4FDD\u5B58\u5931\u8D25'));
+                } else {
+                    updateLocalImportedConfig(key, value);
+                    if (key === 'UI_THEME') {
+                        applyTheme(value);
+                        storeTheme(value);
+                    }
+                }
+            } catch (error) {
+                failed.push(key + ': ' + error.message);
+            }
+        }
+
+        hideLoading();
+        renderEnvList();
+        renderPreview();
+
+        if (failed.length > 0) {
+            addLog('\u914D\u7F6E\u5BFC\u5165\u90E8\u5206\u5931\u8D25: ' + failed.join('\uFF1B'), 'error');
+            customAlert('\u914D\u7F6E\u5BFC\u5165\u5B8C\u6210\uFF0C\u4F46\u6709 ' + failed.length + ' \u9879\u5931\u8D25\uFF1A\\n' + failed.slice(0, 8).join('\\n'));
+            return;
+        }
+
+        let successMessage;
+        if (maskedKeys.length > 0) {
+            addLog('\u914D\u7F6E\u5BFC\u5165\u5B8C\u6210\uFF0C\u8DF3\u8FC7 ' + maskedKeys.length + ' \u9879\u8131\u654F\u914D\u7F6E', 'warn');
+            successMessage = '\u914D\u7F6E\u5BFC\u5165\u6210\u529F\uFF0C\u5DF2\u8DF3\u8FC7 ' + maskedKeys.length + ' \u9879\u8131\u654F\u503C\u914D\u7F6E\u3002';
+        } else {
+            addLog('\u914D\u7F6E\u5BFC\u5165\u6210\u529F\uFF0C\u5171 ' + entries.length + ' \u9879', 'success');
+            successMessage = '\u914D\u7F6E\u5BFC\u5165\u6210\u529F\uFF0C\u5171\u5BFC\u5165 ' + entries.length + ' \u9879\u914D\u7F6E\u3002';
+        }
+
+        if (entries.some(entry => entry.key === 'TOKEN' || entry.key === 'ADMIN_TOKEN')) {
+            successMessage += '\\n\u8BBF\u95EE\u4EE4\u724C\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u4F7F\u7528\u65B0 TOKEN \u6216 ADMIN_TOKEN \u5730\u5740\u91CD\u65B0\u6253\u5F00\u7BA1\u7406\u9875\u9762\u3002';
+        }
+        customAlert(successMessage);
+    } catch (error) {
+        hideLoading();
+        addLog('\u914D\u7F6E\u6587\u4EF6\u5BFC\u5165\u5931\u8D25: ' + error.message, 'error');
+        customAlert('\u914D\u7F6E\u6587\u4EF6\u5BFC\u5165\u5931\u8D25: ' + error.message);
+    }
+}
+
+// \u663E\u793A\u6E05\u7406\u7F13\u5B58\u786E\u8BA4\u6A21\u6001\u6846
+function showClearCacheModal() {
+    selectAllCacheItems(true); // \u6BCF\u6B21\u6253\u5F00\u6062\u590D\u9ED8\u8BA4\u5168\u9009
+    document.getElementById('clear-cache-modal').classList.add('active');
+}
+
+// \u6279\u91CF\u52FE\u9009\u6216\u53D6\u6D88\u52FE\u9009\u6240\u6709\u7F13\u5B58\u9879\uFF0C\u5E76\u540C\u6B65\u5DF2\u9009\u6570\u91CF
+function selectAllCacheItems(checked) {
+    document.querySelectorAll('#clear-cache-modal input[name="cacheItem"]').forEach(cb => {
+        cb.checked = checked;
+    });
+    updateCacheClearCount();
+}
+
+// \u5237\u65B0\u6E05\u7406\u7F13\u5B58\u5F39\u7A97\u4E2D\u5DF2\u52FE\u9009\u9879\u7684\u6570\u91CF\u7EDF\u8BA1
+function updateCacheClearCount() {
+    const all = document.querySelectorAll('#clear-cache-modal input[name="cacheItem"]');
+    const checked = document.querySelectorAll('#clear-cache-modal input[name="cacheItem"]:checked');
+    const countEl = document.getElementById('cache-clear-count');
+    if (countEl) {
+        countEl.textContent = '\u5DF2\u9009 ' + checked.length + ' / ' + all.length;
+    }
+}
+
+// \u9690\u85CF\u6E05\u7406\u7F13\u5B58\u786E\u8BA4\u6A21\u6001\u6846
+function hideClearCacheModal() {
+    document.getElementById('clear-cache-modal').classList.remove('active');
+}
+
+// \u786E\u8BA4\u6E05\u7406\u7F13\u5B58
+async function confirmClearCache() {
+    // \u6536\u96C6\u52FE\u9009\u7684\u7F13\u5B58\u9879
+    const checkboxes = document.querySelectorAll('#clear-cache-modal input[name="cacheItem"]:checked');
+    const items = Array.from(checkboxes).map(cb => cb.value);
+    if (items.length === 0) {
+        customAlert('\u8BF7\u81F3\u5C11\u9009\u62E9\u4E00\u9879\u8981\u6E05\u7406\u7684\u7F13\u5B58');
+        return;
+    }
+
+    // \u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E
+    const configCheck = await checkDeployPlatformConfig();
+    if (!configCheck.success) {
+        hideClearCacheModal();
+        customAlert(configCheck.message);
+        return;
+    }
+
+    hideClearCacheModal();
+    showLoading('\u6B63\u5728\u6E05\u7406\u7F13\u5B58...', '\u6E05\u9664\u4E2D\uFF0C\u8BF7\u7A0D\u5019');
+    addLog('\u5F00\u59CB\u6E05\u7406\u7F13\u5B58', 'info');
+
+    try {
+        // \u8C03\u7528\u771F\u5B9E\u7684\u6E05\u7406\u7F13\u5B58API\uFF0C\u9644\u5E26\u52FE\u9009\u7684\u5F85\u6E05\u7406\u9879
+        const response = await fetch(buildApiUrl('/api/cache/clear', true), { // \u4F7F\u7528admin token
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ items })
+        });
+
+        const result = await response.json();
+
+        if (result.success) {
+            updateLoadingText('\u6E05\u7406\u5B8C\u6210', '\u7F13\u5B58\u5DF2\u6210\u529F\u6E05\u9664');
+            addLog('\u7F13\u5B58\u6E05\u7406\u5B8C\u6210', 'success');
+            addLog('\u2705 \u7F13\u5B58\u6E05\u7406\u6210\u529F\uFF01\u5DF2\u6E05\u7406: ' + JSON.stringify(result.clearedItems), 'success');
+            if (result.restartRequired) {
+                addLog(result.message, 'warn');
+                customAlert(result.message);
+            }
+        } else {
+            updateLoadingText('\u6E05\u7406\u5931\u8D25', '\u8BF7\u67E5\u770B\u65E5\u5FD7\u4E86\u89E3\u8BE6\u60C5');
+            addLog('\u7F13\u5B58\u6E05\u7406\u5931\u8D25: ' + result.message, 'error');
+        }
+    } catch (error) {
+        updateLoadingText('\u6E05\u7406\u5931\u8D25', '\u7F51\u7EDC\u9519\u8BEF\u6216\u670D\u52A1\u4E0D\u53EF\u7528');
+        addLog('\u7F13\u5B58\u6E05\u7406\u8BF7\u6C42\u5931\u8D25: ' + error.message, 'error');
+    } finally {
+        setTimeout(() => {
+            hideLoading();
+        }, 10);
+    }
+}
+
+// \u663E\u793A\u91CD\u65B0\u90E8\u7F72\u786E\u8BA4\u6A21\u6001\u6846
+function showDeploySystemModal() {
+    document.getElementById('deploy-system-modal').classList.add('active');
+}
+
+// \u9690\u85CF\u91CD\u65B0\u90E8\u7F72\u786E\u8BA4\u6A21\u6001\u6846
+function hideDeploySystemModal() {
+    document.getElementById('deploy-system-modal').classList.remove('active');
+}
+
+// \u786E\u8BA4\u91CD\u65B0\u90E8\u7F72\u7CFB\u7EDF
+function confirmDeploySystem() {
+    // \u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E
+    checkDeployPlatformConfig().then(configCheck => {
+        if (!configCheck.success) {
+            hideDeploySystemModal();
+            customAlert(configCheck.message);
+            return;
+        }
+
+        hideDeploySystemModal();
+        showLoading('\u51C6\u5907\u90E8\u7F72...', '\u6B63\u5728\u68C0\u67E5\u7CFB\u7EDF\u72B6\u6001');
+        addLog('===== \u5F00\u59CB\u7CFB\u7EDF\u90E8\u7F72 =====', 'info');
+
+        // \u83B7\u53D6\u5F53\u524D\u90E8\u7F72\u5E73\u53F0
+        fetch(buildApiUrl('/api/config', true))
+            .then(response => response.json())
+            .then(config => {
+                const deployPlatform = config.envs.deployPlatform || 'node';
+                addLog(\`\u68C0\u6D4B\u5230\u90E8\u7F72\u5E73\u53F0: \${deployPlatform}\`, 'info');
+
+                if (deployPlatform.toLowerCase() === 'node') {
+                    // Node\u90E8\u7F72\u4E0D\u9700\u8981\u91CD\u65B0\u90E8\u7F72
+                    setTimeout(() => {
+                        hideLoading();
+                        addLog('===== \u90E8\u7F72\u5B8C\u6210 =====', 'success');
+                        addLog('Node\u90E8\u7F72\u6A21\u5F0F\uFF0C\u73AF\u5883\u53D8\u91CF\u5DF2\u751F\u6548', 'info');
+                        addLog('\u2705 Node\u90E8\u7F72\u6A21\u5F0F - \u5728Node\u90E8\u7F72\u6A21\u5F0F\u4E0B\uFF0C\u73AF\u5883\u53D8\u91CF\u4FEE\u6539\u540E\u4F1A\u81EA\u52A8\u751F\u6548\uFF0C\u65E0\u9700\u91CD\u65B0\u90E8\u7F72\u3002\u7CFB\u7EDF\u5DF2\u66F4\u65B0\u914D\u7F6E', 'success');
+                    }, 150);
+                } else {  
+                    // \u8C03\u7528\u771F\u5B9E\u7684\u90E8\u7F72API
+                    fetch(buildApiUrl('/api/deploy', true), { // \u4F7F\u7528admin token
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    })
+                    .then(response => response.json())
+                    .then(result => {
+                        if (result.success) {
+                            addLog('\u4E91\u7AEF\u90E8\u7F72\u89E6\u53D1\u6210\u529F', 'success');
+                            // \u6A21\u62DF\u4E91\u7AEF\u90E8\u7F72\u8FC7\u7A0B
+                            simulateDeployProcess();
+                        } else {
+                            hideLoading();
+                            addLog(\`\u4E91\u7AEF\u90E8\u7F72\u5931\u8D25: \${result.message}\`, 'error');
+                            addLog(\`\u274C \u4E91\u7AEF\u90E8\u7F72\u5931\u8D25: \${result.message}\`, 'error');
+                        }
+              

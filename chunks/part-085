@@ -1,0 +1,694 @@
+\u5FD7\u9875\u9762\u4EA7\u751F\u65E0\u8C13\u7684\u5168\u91CF DOM \u91CD\u5EFA
+function isLogViewVisible() {
+    const section = document.getElementById('logs-section');
+    return !!section && section.classList.contains('active');
+}
+
+function addLog(message, type = 'info') {
+    const timestamp = new Date().toLocaleTimeString();
+    // \u524D\u7AEF\u901A\u77E5\u662F\u72EC\u7ACB\u8BB0\u5F55\uFF0C\u6CA1\u6709\u9996\u6807\u7B7E\u65F6\u5F52\u5165 system\uFF0C\u4E0D\u8DDF\u968F\u4E0A\u4E00\u6761\u670D\u52A1\u7AEF\u65E5\u5FD7\u7684\u5206\u7C7B
+    const category = getLogCategory(message);
+    logs.push({ timestamp, message, type, _category: category === '_inherit_' ? 'system' : category });
+    if (logs.length > 100) logs.shift();
+    // \u4EC5\u5F53\u65E5\u5FD7\u89C6\u56FE\u53EF\u89C1\u65F6\u624D\u91CD\u5EFA DOM\uFF1B\u5207\u5230\u5176\u4ED6\u9875\u9762\u671F\u95F4\u4EA7\u751F\u7684\u65E5\u5FD7\u4EC5\u8FFD\u52A0\u5230\u6570\u7EC4\uFF0C\u56DE\u5230\u65E5\u5FD7\u89C6\u56FE\u5E76\u91CD\u65B0\u6E32\u67D3\u65F6\u518D\u7EDF\u4E00\u5448\u73B0\uFF0C\u907F\u514D\u6BCF\u6B21\u5207\u6362\u533A\u5757\u90FD\u5168\u91CF\u91CD\u5EFA
+    if (isLogViewVisible()) {
+        renderLogs();
+    }
+}
+
+function renderLogs() {
+    const container = document.getElementById('log-container');
+    const filterContainer = document.getElementById('log-filters') || createFilterContainer();
+    
+    // \u5168\u91CF\u65E5\u5FD7\u4E00\u6B21\u6027\u6784\u5EFA DOM\uFF0C\u5F52\u5C5E\u5206\u7C7B\u89E3\u6790\u540E\u5199\u5165 data-category \u4F9B\u7B5B\u9009\u663E\u9690\u4F7F\u7528\uFF0C\u7EED\u884C\u7EE7\u627F\u4E0A\u4E00\u884C\u7684\u5206\u7C7B\uFF0C\u4FDD\u8BC1\u7B5B\u9009\u65F6\u4E0A\u4E0B\u6587\u5B8C\u6574
+    let lastCategory = 'system';
+    container.innerHTML = logs.map(log => {
+        let category = log._category;
+        if (category === '_inherit_') {
+            category = lastCategory;
+        } else {
+            lastCategory = category;
+        }
+        
+        // \u6D88\u606F\u5148\u8F6C\u4E49\u518D\u9AD8\u4EAE\u884C\u9996\u6807\u7B7E\uFF1A\u65E5\u5FD7\u542B\u641C\u7D22\u8BCD\u3001\u6807\u9898\u7B49\u5916\u90E8\u8F93\u5165\uFF0C\u539F\u6587\u4E2D\u7684 HTML \u4E0D\u5F97\u4F5C\u4E3A\u6807\u7B7E\u89E3\u6790
+        const escapedMessage = escapeHtml(log.message);
+        let highlightedMessage = escapedMessage;
+
+        // \u884C\u9996\u8FDE\u7EED\u6807\u7B7E\u9AD8\u4EAE
+        const prefixMatch = escapedMessage.match(/^(?:\\s*\\[[^\\]]+\\])+/);
+        if (prefixMatch) {
+            const prefix = prefixMatch[0];
+            const rest = escapedMessage.slice(prefix.length);
+            const coloredPrefix = prefix.replace(/\\[([^\\]]+)\\]/g, '<span class="log-tag">[$1]</span>');
+            highlightedMessage = coloredPrefix + rest;
+        }
+        
+        return \`<div class="log-entry \${escapeHtml(log.type)}" data-category="\${escapeHtml(category)}">[\${escapeHtml(log.timestamp)}] \${highlightedMessage}</div>\`;
+    }).join('');
+    applyLogFilter();
+    container.scrollTop = container.scrollHeight;
+    
+    updateFilterUI();
+}
+
+// \u6309\u5F53\u524D\u7B5B\u9009\u5206\u7C7B\u5207\u6362\u65E5\u5FD7\u884C\u663E\u9690\uFF0C\u590D\u7528\u5DF2\u6784\u5EFA\u7684 DOM \u800C\u4E0D\u91CD\u5EFA
+function applyLogFilter() {
+    const container = document.getElementById('log-container');
+    const showAll = currentLogFilter === 'ALL';
+    const entries = container.children;
+    for (let i = 0; i < entries.length; i++) {
+        entries[i].classList.toggle('log-entry-hidden', !showAll && entries[i].dataset.category !== currentLogFilter);
+    }
+}
+
+function createFilterContainer() {
+    const controls = document.querySelector('.log-controls');
+    const filterDiv = document.createElement('div');
+    filterDiv.id = 'log-filters';
+    filterDiv.className = 'log-filters-container';
+    controls.parentNode.insertBefore(filterDiv, document.getElementById('log-container'));
+    return filterDiv;
+}
+
+// \u6807\u7B7E\u663E\u793A\u987A\u5E8F\uFF1AALL \u2192 \u7CFB\u7EDF \u2192 \u5DE5\u5177 \u2192 \u6E90\uFF0C\u7EC4\u5185\u5B57\u6BCD\u5E8F
+const tagGroupOrder = [
+    ['system', 'ai'],
+    ['cache', 'merge'],
+    ['360kan', '5dm', 'aiyifan', 'animeko', 'bahamut', 'bilibili', 'custom', 'dandan', 'douban', 'hanjutv', 'hongguo', 'iqiyi', 'lanerc', 'leshi', 'local', 'maiduidui', 'mango', 'migu', 'other', 'renren', 'sohu', 'tencent', 'tmdb', 'vod', 'xigua', 'youku'],
+];
+const tagOrderMap = {};
+tagGroupOrder.forEach((group, gi) => group.forEach((tag, ti) => tagOrderMap[tag] = gi * 1000 + ti));
+
+function updateFilterUI() {
+    const filterContainer = document.getElementById('log-filters');
+    let html = \`<button class="filter-btn \${currentLogFilter === 'ALL' ? 'active' : ''}" onclick="setLogFilter('ALL')">ALL</button>\`;
+    
+    const currentTags = new Set();
+    let lastCategory = 'system';
+    logs.forEach(log => {
+        let category = log._category;
+        if (category === '_inherit_') {
+            category = lastCategory;
+        } else {
+            lastCategory = category;
+        }
+        // \u6240\u6709\u5206\u7C7B\u6807\u7B7E\u5747\u751F\u6210\u7B5B\u9009\u6309\u94AE
+        currentTags.add(category);
+    });
+
+    [...currentTags].sort((a, b) => {
+        const ai = tagOrderMap[a] ?? 99999, bi = tagOrderMap[b] ?? 99999;
+        return ai !== bi ? ai - bi : a.localeCompare(b);
+    }).forEach(tag => {
+        html += \`<button class="filter-btn \${currentLogFilter === tag ? 'active' : ''}" onclick="setLogFilter('\${tag}')">\${tag}</button>\`;
+    });
+    
+    filterContainer.innerHTML = html;
+}
+
+window.setLogFilter = function(tag) {
+    currentLogFilter = tag;
+    // \u5207\u6362\u7B5B\u9009\u4EC5\u63A7\u5236\u5DF2\u6709\u65E5\u5FD7\u884C\u7684\u663E\u9690\uFF0C\u4E0D\u91CD\u5EFA DOM
+    applyLogFilter();
+    const container = document.getElementById('log-container');
+    container.scrollTop = container.scrollHeight;
+    updateFilterUI();
+};
+
+// \u89E3\u6790 /api/logs \u7684\u884C\u6587\u672C\uFF1A\u6BCF\u884C\u5F62\u5982 [\u65F6\u95F4\u6233] \u7EA7\u522B: \u6D88\u606F\uFF0C\u7A7A\u884C\u5FFD\u7565\uFF1B
+// \u4E0D\u6784\u6210\u8BB0\u5F55\u7684\u884C\u662F\u540C\u4E00\u6761\u8BB0\u5F55\u6D88\u606F\u7684\u7EED\u884C\uFF0C\u5206\u7C7B\u6807\u8BB0\u4E3A\u7EE7\u627F\uFF0C\u6E32\u67D3\u65F6\u6CBF\u7528\u4E0A\u4E00\u884C
+function parseLogLines(logText) {
+    return logText
+        .split('\\n')
+        .filter(line => line.trim() !== '')
+        .map(line => {
+            // \u89E3\u6790\u65E5\u5FD7\u884C\uFF0C\u63D0\u53D6\u65F6\u95F4\u6233\u3001\u7EA7\u522B\u548C\u6D88\u606F
+            const match = line.match(/\\[([^\\]]+)\\] (\\w+): (.*)/);
+            const message = match ? match[3] : line;
+            return {
+                timestamp: match ? match[1] : new Date().toLocaleTimeString(),
+                type: match ? match[2] : 'info',
+                message: message,
+                _category: match ? getLogCategory(message) : '_inherit_'
+            };
+        });
+}
+
+// \u4ECEAPI\u83B7\u53D6\u771F\u5B9E\u65E5\u5FD7\u6570\u636E
+async function fetchRealLogs() {
+    try {
+        // \u65E5\u5FD7\u67E5\u770B\u4F7F\u7528\u666E\u901Atoken\u8BBF\u95EE\uFF0C\u4E0D\u9700\u8981admin token
+        const response = await fetch(buildApiUrl('/api/logs')); // \u4E0D\u4F7F\u7528admin token
+        if (!response.ok) {
+            throw new Error(\`HTTP error! status: \${response.status}\`);
+        }
+        logs = parseLogLines(await response.text());
+        renderLogs();
+    } catch (error) {
+        console.error('Failed to fetch logs:', error);
+        addLog(\`\u83B7\u53D6\u65E5\u5FD7\u5931\u8D25: \${error.message}\`, 'error');
+    }
+}
+
+function refreshLogs() {
+    // \u4ECEAPI\u83B7\u53D6\u771F\u5B9E\u65E5\u5FD7\u6570\u636E
+    fetchRealLogs();
+}
+
+async function clearLogs() {
+    // \u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E
+    const configCheck = await checkDeployPlatformConfig();
+    if (!configCheck.success) {
+        customAlert(configCheck.message);
+        return;
+    }
+
+    customConfirm('\u786E\u5B9A\u8981\u6E05\u7A7A\u6240\u6709\u65E5\u5FD7\u5417?', '\u6E05\u7A7A\u786E\u8BA4').then(async confirmed => {
+        if (confirmed) {
+            try {
+                const response = await fetch(buildApiUrl('/api/logs/clear', true), { // \u4F7F\u7528admin token
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                if (!response.ok) {
+                    throw new Error(\`HTTP error! status: \${response.status}\`);
+                }
+                
+                const result = await response.json();
+                if (result.success) {
+                    // \u6E05\u7A7A\u524D\u7AEF\u663E\u793A\u7684\u65E5\u5FD7
+                    logs = [];
+                    renderLogs();
+                    addLog('\u65E5\u5FD7\u5DF2\u6E05\u7A7A', 'warn');
+                } else {
+                    addLog(\`\u6E05\u7A7A\u65E5\u5FD7\u5931\u8D25: \${result.message}\`, 'error');
+                }
+            } catch (error) {
+                console.error('Failed to clear logs:', error);
+                addLog(\`\u6E05\u7A7A\u65E5\u5FD7\u5931\u8D25: \${error.message}\`, 'error');
+            }
+        }
+    });
+}
+
+// JSON\u9AD8\u4EAE\u51FD\u6570
+function highlightJSON(obj) {
+    let json = JSON.stringify(obj, null, 2);
+    // \u8F6C\u4E49HTML\u7279\u6B8A\u5B57\u7B26
+    json = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    
+    // \u9AD8\u4EAEJSON\u8BED\u6CD5
+    return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(s*:)?|\b(true|false|null)\b|-?d+(?:.d*)?(?:[eE][+-]?d+)?)/g, function (match) {
+        let cls = 'number';
+        if (/^"/.test(match)) {
+            if (/:$/.test(match)) {
+                cls = 'key';
+            } else {
+                cls = 'string';
+            }
+        } else if (/true|false/.test(match)) {
+            cls = 'boolean';
+        } else if (/null/.test(match)) {
+            cls = 'null';
+        }
+        return '<span class="' + cls + '">' + match + '</span>';
+    });
+}
+`;h();p();m();var swe=`
+async function parseDanmuApiResponse(response) {
+    const isJson = (response.headers.get('content-type') || '').toLowerCase().includes('json');
+    return { data: await (isJson ? response.json() : response.text()), format: isJson ? 'json' : 'text' };
+}
+
+// API \u914D\u7F6E
+const apiConfigs = {
+    searchAnime: {
+        name: '\u641C\u7D22\u52A8\u6F2B',
+        method: 'GET',
+        path: '/api/v2/search/anime',
+        params: [
+            { name: 'keyword', label: '\u5173\u952E\u8BCD \u6216 \u64AD\u653E\u94FE\u63A5URL', type: 'text', required: true, placeholder: '\u793A\u4F8B: \u751F\u4E07\u7269 \u6216 http://v.qq.com/x/cover/rjae621myqca41h/j0032ubhl9s.html' }
+        ]
+    },
+    searchEpisodes: {
+        name: '\u641C\u7D22\u5267\u96C6',
+        method: 'GET',
+        path: '/api/v2/search/episodes',
+        params: [
+            { name: 'anime', label: '\u52A8\u6F2B\u540D\u79F0', type: 'text', required: true, placeholder: '\u793A\u4F8B: \u751F\u4E07\u7269' },
+            { name: 'episode', label: '\u96C6', type: 'text', required: false, placeholder: '\u793A\u4F8B: 1, movie' }
+        ]
+    },
+    matchAnime: {
+        name: '\u5339\u914D\u52A8\u6F2B',
+        method: 'POST',
+        path: '/api/v2/match',
+        params: [
+            { name: 'fileName', label: '\u6587\u4EF6\u540D', type: 'text', required: true, placeholder: '\u793A\u4F8B: \u751F\u4E07\u7269 S02E08, \u65E0\u5FE7\u6E21.S02E08.2160p.WEB-DL.H265.DDP.5.1, \u7231\u60C5\u516C\u5BD3.ipartment.2009.S02E08.H.265.25fps.mkv, \u4EB2\u7231\u7684X S02E08, \u5B87\u5B99Marry Me? S02E08' }
+        ]
+    },
+    getBangumi: {
+        name: '\u83B7\u53D6\u756A\u5267\u8BE6\u60C5',
+        method: 'GET',
+        path: '/api/v2/bangumi/:animeId',
+        params: [
+            { name: 'animeId', label: '\u52A8\u6F2BID', type: 'text', required: true, placeholder: '\u793A\u4F8B: 236379' }
+        ]
+    },
+    getComment: {
+        name: '\u83B7\u53D6\u5F39\u5E55',
+        method: 'GET',
+        path: '/api/v2/comment/:commentId',
+        params: [
+            { name: 'commentId', label: '\u5F39\u5E55ID', type: 'text', required: true, placeholder: '\u793A\u4F8B: 10009' },
+            { name: 'format', label: '\u683C\u5F0F', type: 'select', required: false, placeholder: '\u53EF\u9009: json\u3001xml \u6216 ass', options: ['json', 'xml', 'ass'] },
+            { name: 'duration', label: '\u9644\u5E26\u65F6\u957F', type: 'select', required: false, placeholder: '\u53EF\u9009: true\u6216false', options: ['true', 'false'] },
+            { name: 'segmentflag', label: '\u5206\u7247\u6807\u5FD7', type: 'select', required: false, placeholder: '\u53EF\u9009: true\u6216false', options: ['true', 'false'] }
+        ]
+    },
+    getSegmentComment: {
+        name: '\u83B7\u53D6\u5206\u7247\u5F39\u5E55',
+        method: 'POST',
+        path: '/api/v2/segmentcomment',
+        params: [
+            { name: 'format', label: '\u683C\u5F0F', type: 'select', required: false, placeholder: '\u53EF\u9009: json\u3001xml \u6216 ass', options: ['json', 'xml', 'ass'] },
+        ],
+        hasBody: true,
+        bodyType: 'json'
+    }
+};
+
+// \u5F39\u5E55\u6D4B\u8BD5\u5168\u5C40\u72B6\u6001
+let danmuTestState = {
+    allComments: [],
+    filteredComments: [],
+    currentFilter: 'all',
+    displayedCount: 0,
+    pageSize: 500,
+    currentEpisodeId: null,
+    currentTitle: '',
+    currentDuration: 0,
+    currentCollectionEpisodeCount: 0,
+    currentSourceUrl: '',
+    currentSearchQuery: '',
+    currentCallTrace: null,
+    currentManualSearchCallTraceBase: null,
+    currentManualEpisodeCallTraceBase: null,
+    nextDanmuRequestId: 0,
+    activeDanmuRequestId: 0,
+    nextDanmuFlowRequestId: 0,
+    activeDanmuFlowRequestId: 0,
+    nextManualBangumiRequestId: 0,
+    activeManualBangumiRequestId: 0,
+    favoriteSearchKeyword: '',
+    favoriteAnimeTitle: '',
+    favoriteKeyword: '',
+    isFavorite: false
+};
+
+let favoriteState = {
+    items: [], loading: false, error: '', loaded: false, searchQuery: '',
+    scheduledRefreshSupported: false, favoriteSupported: false,
+    favoriteSupportMessage: ''
+};
+
+// \u521D\u59CB\u5316\u63A5\u53E3\u8C03\u8BD5\u754C\u9762
+function initApiTestInterface() {
+    const apiSelect = document.getElementById('api-select');
+    if (apiSelect) {
+        apiSelect.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') { loadApiParams(); }
+        });
+    }
+    const autoInput = document.getElementById('auto-match-filename');
+    if (autoInput) {
+        autoInput.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') { autoMatchTest(); }
+        });
+    }
+    const manualInput = document.getElementById('manual-search-keyword');
+    if (manualInput) {
+        manualInput.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') { manualSearchAnime(); }
+        });
+        manualInput.addEventListener('input', resetManualFavoriteButton);
+    }
+}
+
+// \u4E3A\u53C2\u6570\u8F93\u5165\u6846\u6DFB\u52A0\u56DE\u8F66\u4E8B\u4EF6\u76D1\u542C
+function attachEnterEventToParams() {
+    // \u5EF6\u8FDF\u6267\u884C\uFF0C\u786E\u4FDDDOM\u5143\u7D20\u5DF2\u7ECF\u6E32\u67D3
+    setTimeout(() => {
+        // \u83B7\u53D6\u6240\u6709\u53C2\u6570\u8F93\u5165\u6846
+        const paramInputs = document.querySelectorAll('#params-form input[type="text"], #params-form textarea, #params-form select');
+        paramInputs.forEach(input => {
+            // \u79FB\u9664\u4E4B\u524D\u7684\u4E8B\u4EF6\u76D1\u542C\u5668\uFF08\u907F\u514D\u91CD\u590D\u7ED1\u5B9A\uFF09
+            input.removeEventListener('keypress', handleParamInputEnter);
+            // \u6DFB\u52A0\u65B0\u7684\u4E8B\u4EF6\u76D1\u542C\u5668
+            input.addEventListener('keypress', handleParamInputEnter);
+        });
+    }, 100);
+}
+
+function updateCommentDurationFieldVisibility() {
+    const apiSelect = document.getElementById('api-select');
+    const durationGroup = document.querySelector('#params-form [data-param-name="duration"]');
+    const durationInput = document.getElementById('param-duration');
+    const formatInput = document.getElementById('param-format');
+
+    if (!durationGroup) return;
+
+    const isCommentApi = apiSelect && apiSelect.value === 'getComment';
+    const formatValue = formatInput ? formatInput.value.toLowerCase() : '';
+    const shouldShowDuration = isCommentApi && (formatValue === '' || formatValue === 'json');
+
+    durationGroup.style.display = shouldShowDuration ? '' : 'none';
+    if (!shouldShowDuration && durationInput) {
+        durationInput.value = '';
+    }
+}
+
+function bindCommentDurationFieldVisibility() {
+    const formatInput = document.getElementById('param-format');
+    if (!formatInput) return;
+    formatInput.addEventListener('change', updateCommentDurationFieldVisibility);
+    updateCommentDurationFieldVisibility();
+}
+
+// \u5904\u7406\u53C2\u6570\u8F93\u5165\u6846\u7684\u56DE\u8F66\u4E8B\u4EF6
+function handleParamInputEnter(event) {
+    if (event.key === 'Enter') {
+        // \u89E6\u53D1\u6D4B\u8BD5API\u6309\u94AE\u7684\u70B9\u51FB\u4E8B\u4EF6
+        const testButton = document.querySelector('#api-params .btn-success');
+        if (testButton) {
+            testButton.click();
+        }
+    }
+}
+
+// \u63A5\u53E3\u8C03\u8BD5\u76F8\u5173
+function loadApiParams() {
+    const select = document.getElementById('api-select');
+    const apiKey = select.value;
+    const paramsDiv = document.getElementById('api-params');
+    const formDiv = document.getElementById('params-form');
+
+    if (!apiKey) {
+        paramsDiv.style.display = 'none';
+        return;
+    }
+
+    const config = apiConfigs[apiKey];
+    paramsDiv.style.display = 'block';
+
+    let html = '';
+
+    // \u6DFB\u52A0\u67E5\u8BE2\u53C2\u6570\u90E8\u5206
+    if (config.params && config.params.length > 0) {
+        html += '<div class="params-section">';
+        html += '<h4>\u67E5\u8BE2\u53C2\u6570</h4>';
+        html += config.params.map(param => {
+            if (param.type === 'select') {
+                // \u4E3Aselect\u7C7B\u578B\u53C2\u6570\u6DFB\u52A0\u9ED8\u8BA4\u9009\u9879
+                let optionsHtml = '<option value="">-- \u8BF7\u9009\u62E9 --</option>';
+                if (param.options) {
+                    optionsHtml += param.options.map(opt => \`<option value="\${opt}">\${opt}</option>\`).join('');
+                }
+                return \`
+                    <div class="form-group" data-param-name="\${param.name}">
+                        <label>\${param.label}\${param.required ? ' *' : ''}</label>
+                        <select id="param-\${param.name}">
+                            \${optionsHtml}
+                        </select>
+                        \${param.placeholder ? \`<div class="form-help">\${param.placeholder}</div>\` : ''}
+                    </div>
+                \`; 
+            }
+            // \u4F7F\u7528placeholder\u5C5E\u6027\u663E\u793A\u793A\u4F8B\u53C2\u6570
+            const placeholder = param.placeholder ? param.placeholder : "\u8BF7\u8F93\u5165" + param.label;
+            return \`
+                <div class="form-group" data-param-name="\${param.name}">
+                    <label>\${param.label}\${param.required ? ' *' : ''}</label>
+                    <input type="\${param.type}" id="param-\${param.name}" placeholder="\${placeholder}" \${param.required ? 'required' : ''}>
+                </div>
+            \`; 
+        }).join('');
+        html += '</div>';
+    }
+
+    // \u6DFB\u52A0\u8BF7\u6C42\u4F53\u90E8\u5206\uFF08\u5982\u679C\u63A5\u53E3\u6709\u8BF7\u6C42\u4F53\uFF09
+    if (config.hasBody) {
+        html += '<div class="body-section">';
+        html += '<h4>\u8BF7\u6C42\u4F53</h4>';
+        html += \`<div class="form-group">
+            <label>\u8BF7\u6C42\u4F53\u5185\u5BB9 * (JSON\u683C\u5F0F)</label>
+            <textarea id="body-content" rows="6" placeholder='\u8F93\u5165JSON\u683C\u5F0F\u7684\u8BF7\u6C42\u4F53\uFF0C\u4F8B\u5982\uFF1A{"type": "qq","segment_start":0,"segment_end":30000,"url":"https://dm.video.qq.com/barrage/segment/j0032ubhl9s/t/v1/0/30000"}'></textarea>
+            <div class="form-help">\u8F93\u5165JSON\u683C\u5F0F\u7684\u8BF7\u6C42\u4F53\u5185\u5BB9</div>
+        </div>\`;
+        html += '</div>';
+    }
+
+    if (!html) {
+        html = '<p class="text-gray">\u6B64\u63A5\u53E3\u65E0\u9700\u53C2\u6570</p>';
+    }
+
+    formDiv.innerHTML = html;
+    
+    // \u4E3A\u53C2\u6570\u8F93\u5165\u6846\u6DFB\u52A0\u56DE\u8F66\u4E8B\u4EF6\u76D1\u542C
+    attachEnterEventToParams();
+    bindCommentDurationFieldVisibility();
+}
+
+function testApi() {
+    const select = document.getElementById('api-select');
+    const apiKey = select.value;
+    const sendButton = document.querySelector('#api-params .btn-success'); // \u83B7\u53D6\u53D1\u9001\u8BF7\u6C42\u6309\u94AE
+
+    if (!apiKey) {
+        addLog('\u8BF7\u5148\u9009\u62E9\u63A5\u53E3', 'error');
+        return;
+    }
+
+    // \u8BBE\u7F6E\u6309\u94AE\u4E3A\u52A0\u8F7D\u72B6\u6001
+    const originalText = sendButton.innerHTML;
+    sendButton.innerHTML = '<span class="loading-spinner-small"></span>';
+    sendButton.disabled = true;
+
+    const config = apiConfigs[apiKey];
+    const params = {};
+
+    // \u83B7\u53D6\u67E5\u8BE2\u53C2\u6570
+    if (config.params) {
+        config.params.forEach(param => {
+            const value = document.getElementById(\`param-\${param.name}\`).value;
+            if (value) params[param.name] = value;
+        });
+    }
+
+    addLog(\`\u8C03\u7528\u63A5\u53E3: \${config.name} (\${config.method} \${config.path})\`, 'info');
+    addLog(\`\u8BF7\u6C42\u53C2\u6570: \${JSON.stringify(params)}\`, 'info');
+
+    // \u6784\u5EFA\u8BF7\u6C42URL
+    let url = config.path;
+    
+    // \u68C0\u67E5\u662F\u5426\u4E3A\u8DEF\u5F84\u53C2\u6570\u63A5\u53E3
+    const isPathParameterApi = config.path.includes(':');
+    
+    if (isPathParameterApi) {
+        // \u5904\u7406\u8DEF\u5F84\u53C2\u6570\u63A5\u53E3 (/api/v2/comment \u548C /api/v2/bangumi)
+        // \u5148\u5206\u79BB\u8DEF\u5F84\u53C2\u6570\u548C\u67E5\u8BE2\u53C2\u6570
+        const pathParams = {};
+        const queryParams = {};
+        
+        // \u5206\u7C7B\u53C2\u6570
+        for (const [key, value] of Object.entries(params)) {
+            // \u68C0\u67E5\u53C2\u6570\u662F\u5426\u4E3A\u8DEF\u5F84\u53C2\u6570
+            if (config.path.includes(':' + key)) {
+                pathParams[key] = value;
+            } else {
+                // \u5176\u4ED6\u53C2\u6570\u4F5C\u4E3A\u67E5\u8BE2\u53C2\u6570
+                queryParams[key] = value;
+            }
+        }
+        
+        // \u66FF\u6362\u8DEF\u5F84\u53C2\u6570
+        for (const [key, value] of Object.entries(pathParams)) {
+            url = url.replace(':' + key, encodeURIComponent(value));
+        }
+        
+        // \u6DFB\u52A0\u67E5\u8BE2\u53C2\u6570
+        if (config.method === 'GET' && Object.keys(queryParams).length > 0) {
+            const queryString = new URLSearchParams(queryParams).toString();
+            url = url + '?' + queryString;
+        }
+    } else {
+        // \u4FDD\u6301\u539F\u6765\u7684\u903B\u8F91\uFF0C\u7528\u4E8E search/anime \u7B49\u63A5\u53E3
+        if (config.method === 'GET') {
+            const queryString = new URLSearchParams(params).toString();
+            url = url + '?' + queryString;
+        } else if (config.method === 'POST' && apiKey === 'getSegmentComment') {
+            // \u5BF9\u4E8E getSegmentComment \u63A5\u53E3\uFF0C\u9700\u8981\u5C06 format \u53C2\u6570\u6DFB\u52A0\u5230 URL \u67E5\u8BE2\u53C2\u6570\u4E2D
+            const queryParams = {};
+            if (params.format) {
+                queryParams.format = params.format;
+            }
+            if (Object.keys(queryParams).length > 0) {
+                const queryString = new URLSearchParams(queryParams).toString();
+                url = url + '?' + queryString;
+            }
+        }
+    }
+
+    // \u914D\u7F6E\u8BF7\u6C42\u9009\u9879
+    const requestOptions = {
+        method: config.method,
+        headers: {
+            'Content-Type': 'application/json'
+        }
+    };
+
+    // \u5904\u7406\u8BF7\u6C42\u4F53
+    if (config.hasBody) {
+        // \u4ECE\u8BF7\u6C42\u4F53\u8F93\u5165\u6846\u83B7\u53D6\u5185\u5BB9
+        const bodyContent = document.getElementById('body-content').value;
+        if (bodyContent) {
+            try {
+                // \u5C1D\u8BD5\u89E3\u6790\u7528\u6237\u8F93\u5165\u7684JSON
+                const bodyData = JSON.parse(bodyContent);
+                requestOptions.body = JSON.stringify(bodyData);
+            } catch (e) {
+                addLog('\u8BF7\u6C42\u4F53JSON\u683C\u5F0F\u9519\u8BEF: ' + e.message, 'error');
+                sendButton.innerHTML = originalText;
+                sendButton.disabled = false;
+                return;
+            }
+        } else {
+            // \u5982\u679C\u6CA1\u6709\u5728\u8BF7\u6C42\u4F53\u8F93\u5165\u6846\u4E2D\u8F93\u5165\u5185\u5BB9\uFF0C\u5219\u4F7F\u7528\u53C2\u6570\u6784\u5EFA\u8BF7\u6C42\u4F53\uFF08\u5411\u540E\u517C\u5BB9\uFF09
+            if (apiKey === 'getSegmentComment') {
+                // \u5BF9\u4E8E getSegmentComment \u63A5\u53E3\uFF0C\u521B\u5EFA segment \u5BF9\u8C61
+                const segmentData = { url: params.url };
+                if (params.format) {
+                    segmentData.format = params.format;
+                }
+                requestOptions.body = JSON.stringify(segmentData);
+            } else {
+                requestOptions.body = JSON.stringify(params);
+            }
+        }
+    } else if (config.method === 'POST') {
+        // \u5BF9\u4E8E\u6CA1\u6709\u7279\u6B8A\u8BF7\u6C42\u4F53\u914D\u7F6E\u7684POST\u63A5\u53E3\uFF0C\u4F7F\u7528\u53C2\u6570\u6784\u5EFA\u8BF7\u6C42\u4F53
+        requestOptions.body = JSON.stringify(params);
+    }
+
+    // \u53D1\u9001\u771F\u5B9EAPI\u8BF7\u6C42
+    fetch(buildApiUrl(url), requestOptions)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(\`HTTP error! status: \${response.status}\`);
+            }
+            
+            return parseDanmuApiResponse(response);
+        })
+        .then(result => {
+            // \u663E\u793A\u54CD\u5E94\u7ED3\u679C
+            document.getElementById('api-response-container').style.display = 'block';
+            
+            if (result.format === 'text') {
+                document.getElementById('api-response').textContent = result.data;
+                document.getElementById('api-response').className = 'api-response';
+            } else {
+                // \u663E\u793AJSON\u54CD\u5E94
+                document.getElementById('api-response').className = 'json-response';
+                document.getElementById('api-response').innerHTML = highlightJSON(result.data);
+            }
+            
+            addLog('\u63A5\u53E3\u8C03\u7528\u6210\u529F', 'success');
+        })
+        .catch(error => {
+            // \u5904\u7406\u9519\u8BEF
+            const errorMessage = \`API\u8BF7\u6C42\u5931\u8D25: \${error.message}\`;
+            document.getElementById('api-response-container').style.display = 'block';
+            document.getElementById('api-response').textContent = errorMessage;
+            // \u6DFB\u52A0\u9519\u8BEF\u4FE1\u606F\u7684CSS\u7C7B
+            document.getElementById('api-response').className = 'error-response';
+            addLog(errorMessage, 'error');
+        })
+        .finally(() => {
+            // \u6062\u590D\u6309\u94AE\u72B6\u6001
+            sendButton.innerHTML = originalText;
+            sendButton.disabled = false;
+        });
+}
+
+// =====================
+// \u6807\u7B7E\u9875\u5207\u6362
+// =====================
+function switchApiTopTab(tab, event) {
+    document.querySelectorAll('.api-top-tab').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.api-tab-content').forEach(el => el.classList.remove('active'));
+    event.target.classList.add('active');
+    if (tab === 'debug') {
+        document.getElementById('api-debug-content').classList.add('active');
+    } else {
+        document.getElementById('danmu-test-content').classList.add('active');
+    }
+}
+
+function switchDanmuTestTab(tab, event) {
+    document.querySelectorAll('.danmu-test-tab').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.danmu-test-panel').forEach(el => el.classList.remove('active'));
+    event.target.classList.add('active');
+    const panelId = tab === 'auto' ? 'auto-match-panel' : tab === 'manual' ? 'manual-match-panel' : 'favorite-panel';
+    document.getElementById(panelId).classList.add('active');
+    if (tab === 'favorite') {
+        document.getElementById('danmu-result-area').style.display = 'none';
+        loadFavoriteList();
+    }
+}
+
+// =====================
+// \u5DE5\u5177\u51FD\u6570
+// =====================
+function decColorToHex(dec) {
+    const n = parseInt(dec) || 16777215;
+    return '#' + n.toString(16).padStart(6, '0');
+}
+
+function parseDanmuMode(p) {
+    const parts = p.split(',');
+    return parseInt(parts[1]) || 1;
+}
+
+function parseDanmuColor(p) {
+    const parts = p.split(',');
+    return parseInt(parts[2]) || 16777215;
+}
+
+function parseDanmuTime(p) {
+    return parseFloat(p.split(',')[0]) || 0;
+}
+
+function getModeLabel(mode) {
+    switch (mode) {
+        case 4: return '\u5E95\u90E8';
+        case 5: return '\u9876\u90E8';
+        default: return '\u6EDA\u52A8';
+    }
+}
+
+function formatDuration(seconds) {
+    const s = Math.floor(seconds);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    if (h > 0) return h + ':' + String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
+    return m + ':' + String(sec).padStart(2,'0');
+}
+
+function getValidDanmuTimes(comments) {
+    return comments
+        .map(c => c.t !== undefined ? Number(c.t) : parseDanmuTime(c.p))
+        .filter(time =

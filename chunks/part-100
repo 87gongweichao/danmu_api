@@ -1,0 +1,7 @@
+};return o.headers.forEach((a,c)=>{s[c]=a}),{statusCode:o.status,headers:s,body:await o.text()}}l(oOn,"netlifyHandler");export{rOn as default,Jet as handleRequest,Rz as handleRequestWithTrace,oOn as netlifyHandler,iOn as vercelHandler};
+/*! Bundled license information:
+
+pako/dist/pako.esm.mjs:
+  (*! pako 2.2.0 https://github.com/nodeca/pako @license (MIT AND Zlib) *)
+*/
+//# sourceMappingURL=worker.js.map

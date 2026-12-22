@@ -1,0 +1,465 @@
+ || season.value === '0') season.value = '1';
+    if (!episode.value) episode.value = '1';
+  }
+}
+function updateLocalDanmuEditTypeFields() {
+  const type = document.getElementById('local-danmu-edit-type').value;
+  const season = document.getElementById('local-danmu-edit-season');
+  if (!season) return;
+  if ((type === 'ova' || type === 'special') && (!season.value || season.value === '1')) season.value = '0';
+  else if (type === 'tv' && season.value === '0') season.value = '1';
+}
+function initializeLocalDanmuForm() {
+  const year = document.getElementById('local-danmu-year');
+  if (!year) return;
+  // \u6309\u6253\u5F00\u9875\u9762\u65F6\u7684\u5E74\u4EFD\u91CD\u65B0\u751F\u6210\u9009\u9879\uFF0C\u670D\u52A1\u8DE8\u5E74\u8FD0\u884C\u65F6\u4E5F\u80FD\u9009\u62E9\u4ECA\u5E74\u3002
+  const currentYear = new Date().getFullYear();
+  year.replaceChildren();
+  for (let value = currentYear; value >= 1900; value--) {
+    const option = localDanmuElement('option', '', value + '\u5E74');
+    option.value = String(value);
+    year.append(option);
+  }
+  year.value = String(currentYear);
+  document.getElementById('local-danmu-file').addEventListener('change', updateLocalDanmuUploadFiles);
+  document.getElementById('local-danmu-type').addEventListener('change', updateLocalDanmuTypeFields);
+  document.getElementById('local-danmu-edit-type')?.addEventListener('change', updateLocalDanmuEditTypeFields);
+  document.getElementById('local-danmu-search')?.addEventListener('input', filterLocalDanmuGroups);
+  updateLocalDanmuTypeFields();
+  updateLocalDanmuUploadFiles();
+}
+function localDanmuElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+function localDanmuFileSize(size) {
+  const bytes = Number(size) || 0;
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return bytes + ' B';
+}
+function localDanmuEpisodeFromFilename(filename) {
+  const name = String(filename || '').normalize('NFKC').replace(/\\.(xml|json|ass|ssa|csv|txt)$/i, '').trim();
+  const match = name.match(/S[0-9]+[ ._-]*EP?([0-9]+)/i)
+    || name.match(/\u7B2C\\s*([0-9]+)\\s*[\u96C6\u8BDD\u8A71\u56DE]/)
+    || name.match(/(?:^|[^A-Za-z0-9])(?:EP?|Episode)[ ._-]*([0-9]+)/i)
+    || name.match(/^([0-9]+)$/)
+    || name.match(/(?:^|[\\s._-])([0-9]{1,3})(?=$|[\\s._-]*[[(\u3010])/);
+  const episode = match ? Number(match[1]) : null;
+  return Number.isSafeInteger(episode) && episode > 0 ? episode : null;
+}
+function localDanmuSelectedFiles() {
+  return Array.from(document.getElementById('local-danmu-file').files || [])
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' }));
+}
+function updateLocalDanmuUploadFiles() {
+  if (localDanmuUploading) return;
+  const files = localDanmuSelectedFiles();
+  const isBatch = files.length > 1;
+  const list = document.getElementById('local-danmu-batch-list');
+  localDanmuUploadItems = [];
+  list.replaceChildren();
+  document.getElementById('local-danmu-batch-preview').hidden = !isBatch;
+  document.getElementById('local-danmu-episode-field').hidden = isBatch;
+  document.getElementById('local-danmu-fields').dataset.batch = String(isBatch);
+  document.getElementById('local-danmu-upload-button').textContent = isBatch ? '\u6279\u91CF\u4E0A\u4F20\u5E76\u89E3\u6790' : '\u4E0A\u4F20\u5E76\u89E3\u6790';
+  document.getElementById('local-danmu-upload-status').textContent = '';
+  if (!isBatch) return;
+  for (const [index, file] of files.entries()) {
+    const row = localDanmuElement('div', 'local-danmu-batch-row');
+    const info = localDanmuElement('div', 'local-danmu-batch-file');
+    info.append(localDanmuElement('div', 'local-danmu-filename', file.name), localDanmuElement('div', 'local-danmu-file-hint', localDanmuFileSize(file.size)));
+    const field = localDanmuElement('div', 'form-group local-danmu-batch-episode');
+    const input = localDanmuElement('input');
+    input.id = 'local-danmu-batch-episode-' + index;
+    input.type = 'number';
+    input.min = '1';
+    input.step = '1';
+    input.required = true;
+    const episode = localDanmuEpisodeFromFilename(file.name);
+    input.value = episode === null ? '' : String(episode);
+    input.placeholder = '\u8BF7\u586B\u5199';
+    input.setAttribute('aria-label', file.name + ' \u7684\u96C6\u6570');
+    const label = localDanmuElement('label', '', '\u96C6\u6570');
+    label.htmlFor = input.id;
+    field.append(label, input);
+    const status = localDanmuElement('div', 'local-danmu-batch-status', episode === null ? '\u672A\u8BC6\u522B\uFF0C\u8BF7\u586B\u5199\u96C6\u6570' : '\u5F85\u4E0A\u4F20');
+    input.addEventListener('input', () => { status.textContent = input.value ? '\u5F85\u4E0A\u4F20' : '\u8BF7\u586B\u5199\u96C6\u6570'; });
+    row.append(info, field, status);
+    list.append(row);
+    localDanmuUploadItems.push({ file, input, status });
+  }
+}
+function renderLocalDanmuGroups(box, groups, emptyText = '\u6682\u65E0\u8D44\u6E90') {
+  const openStates = new Map(Array.from(box.querySelectorAll('.local-danmu-group'), element => [element.dataset.groupKey, element.open]));
+  box.replaceChildren();
+  if (!groups.length) { box.append(localDanmuElement('p', 'text-gray', emptyText)); return; }
+  const typeNames = { tv: '\u7535\u89C6\u5267', movie: '\u7535\u5F71', ova: 'OVA', special: '\u7279\u522B\u7BC7' };
+  for (const group of groups) {
+    const card = localDanmuElement('details', 'local-danmu-group');
+    card.dataset.groupKey = group.groupKey;
+    card.open = openStates.get(group.groupKey) ?? false;
+    const summary = localDanmuElement('summary');
+    const seasonText = group.season === 0 ? ' \xB7 S00' : group.type === 'movie' && group.season === 1 ? '' : ' \xB7 \u7B2C' + group.season + '\u5B63';
+    summary.append(
+      localDanmuElement('span', 'local-danmu-group-title', group.title),
+      localDanmuElement('span', 'local-danmu-group-meta', (group.year || '\u5E74\u4EFD\u672A\u586B\u5199') + ' \xB7 ' + (typeNames[group.type] || group.type || '\u7C7B\u578B\u672A\u586B\u5199') + seasonText),
+      localDanmuElement('span', 'local-danmu-group-count', '\u5DF2\u4E0A\u4F20 ' + group.episodeCount + (group.type === 'movie' ? ' \u4E2A\u6587\u4EF6 \xB7 ' : ' \u96C6 \xB7 ') + Number(group.count || 0).toLocaleString() + ' \u6761\u5F39\u5E55')
+    );
+    const editGroup = localDanmuElement('button', 'btn btn-secondary', '\u7F16\u8F91\u5267\u96C6');
+    editGroup.type = 'button';
+    editGroup.addEventListener('click', () => openLocalDanmuEdit('group', group));
+    const removeGroup = localDanmuElement('button', 'btn btn-danger', '\u5220\u9664\u6574\u4E2A\u5267\u96C6');
+    removeGroup.type = 'button';
+    removeGroup.addEventListener('click', () => deleteLocalDanmuGroup(group));
+    const episodes = localDanmuElement('div', 'local-danmu-episodes');
+    for (const resource of group.episodes) {
+      const row = localDanmuElement('div', 'local-danmu-episode');
+      const info = localDanmuElement('div', 'local-danmu-episode-info');
+      const episodeName = resource.episode == null ? (group.type === 'movie' ? '\u6B63\u7247' : '\u5168\u96C6') : '\u7B2C' + resource.episode + '\u96C6';
+      const state = resource.status === 'ready' ? '\u5DF2\u89E3\u6790' : (resource.status === 'failed' ? '\u89E3\u6790\u5931\u8D25' : '\u5F85\u89E3\u6790');
+      info.append(
+        localDanmuElement('div', 'local-danmu-episode-title', episodeName),
+        localDanmuElement('div', 'local-danmu-filename', resource.filename || '\u5F39\u5E55\u6587\u4EF6'),
+        localDanmuElement('div', 'local-danmu-episode-meta', Number(resource.count || 0).toLocaleString() + ' \u6761\u5F39\u5E55 \xB7 ' + localDanmuFileSize(resource.size) + ' \xB7 ' + state)
+      );
+      const reupload = localDanmuElement('button', 'btn btn-secondary', '\u91CD\u65B0\u4E0A\u4F20');
+      reupload.type = 'button';
+      reupload.addEventListener('click', () => prepareLocalDanmuReupload(resource));
+      const remove = localDanmuElement('button', 'btn btn-danger', resource.episode == null ? '\u5220\u9664\u6587\u4EF6' : '\u5220\u9664\u672C\u96C6');
+      remove.type = 'button';
+      remove.addEventListener('click', () => deleteLocalDanmu(resource.resourceKey));
+      const actions = localDanmuElement('div', 'local-danmu-episode-actions');
+      const edit = localDanmuElement('button', 'btn btn-secondary', '\u7F16\u8F91');
+      edit.type = 'button';
+      edit.addEventListener('click', () => openLocalDanmuEdit('resource', resource));
+      actions.append(remove, reupload, edit);
+      row.append(info, actions);
+      episodes.append(row);
+    }
+    const groupActions = localDanmuElement('div', 'local-danmu-group-actions');
+    groupActions.append(editGroup, removeGroup);
+    card.append(summary, episodes, groupActions);
+    box.append(card);
+  }
+}
+let localDanmuEditTarget = null;
+function openLocalDanmuEdit(scope, target) {
+  if (!checkLocalDanmuWritePermission('\u7F16\u8F91')) return;
+  localDanmuEditTarget = { scope, target };
+  const modal = document.getElementById('local-danmu-edit-modal');
+  document.getElementById('local-danmu-edit-group-fields').style.display = scope === 'group' ? '' : 'none';
+  document.getElementById('local-danmu-edit-resource-fields').style.display = scope === 'resource' ? '' : 'none';
+  document.getElementById('local-danmu-edit-name').value = target.title || '';
+  document.getElementById('local-danmu-edit-year').value = target.year == null ? '' : String(target.year);
+  document.getElementById('local-danmu-edit-type').value = target.type || 'tv';
+  document.getElementById('local-danmu-edit-season').value = target.season == null ? '' : String(target.season);
+  document.getElementById('local-danmu-edit-episode').value = target.episode == null ? '' : String(target.episode);
+  document.getElementById('local-danmu-edit-filename').value = target.filename || '';
+  document.getElementById('local-danmu-edit-status').textContent = '';
+  modal.classList.add('active');
+  modal.setAttribute('aria-hidden', 'false');
+}
+function closeLocalDanmuEdit() {
+  const modal = document.getElementById('local-danmu-edit-modal');
+  if (modal) { modal.classList.remove('active'); modal.setAttribute('aria-hidden', 'true'); }
+  localDanmuEditTarget = null;
+}
+async function submitLocalDanmuEdit() {
+  if (!localDanmuEditTarget || !checkLocalDanmuWritePermission('\u7F16\u8F91')) return;
+  const { scope, target } = localDanmuEditTarget;
+  const resourceKey = target.resourceKey || target.episodes?.[0]?.resourceKey;
+  const status = document.getElementById('local-danmu-edit-status');
+  const body = { scope };
+  if (scope === 'group') Object.assign(body, { title: document.getElementById('local-danmu-edit-name').value.trim(), year: document.getElementById('local-danmu-edit-year').value.trim(), type: document.getElementById('local-danmu-edit-type').value, season: document.getElementById('local-danmu-edit-season').value.trim() });
+  else Object.assign(body, { episode: document.getElementById('local-danmu-edit-episode').value.trim(), filename: document.getElementById('local-danmu-edit-filename').value.trim() });
+  try {
+    const response = await fetch(localDanmuUrl('/api/local-danmu/' + encodeURIComponent(resourceKey)), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await response.json();
+    if (!response.ok || !data.success) { status.textContent = data.errorMessage || '\u66F4\u65B0\u5931\u8D25'; return; }
+    closeLocalDanmuEdit();
+    await loadLocalDanmuList();
+  } catch { status.textContent = '\u66F4\u65B0\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5'; }
+}
+function prepareLocalDanmuReupload(resource) {
+  if (localDanmuUploading) return;
+  if (!checkLocalDanmuWritePermission('\u91CD\u65B0\u4E0A\u4F20')) return;
+  document.getElementById('local-danmu-title').value = resource.title || '';
+  document.getElementById('local-danmu-year').value = resource.year == null ? '' : String(resource.year);
+  document.getElementById('local-danmu-type').value = resource.type || 'tv';
+  document.getElementById('local-danmu-season').value = resource.season == null ? '' : String(resource.season);
+  document.getElementById('local-danmu-episode').value = resource.episode == null ? '' : String(resource.episode);
+  updateLocalDanmuTypeFields();
+  const file = document.getElementById('local-danmu-file');
+  file.value = '';
+  updateLocalDanmuUploadFiles();
+  document.getElementById('local-danmu-upload-status').textContent = '\u5DF2\u586B\u5145\u201C' + (resource.title || '') + '\u201D\u7684\u4FE1\u606F\uFF0C\u8BF7\u9009\u62E9\u65B0\u6587\u4EF6\u540E\u4E0A\u4F20\u3002';
+  file.click?.();
+}
+function filterLocalDanmuGroups() {
+  const box = document.getElementById('local-danmu-list');
+  const search = document.getElementById('local-danmu-search');
+  if (!box || !search) return;
+  const keyword = search.value.trim().toLocaleLowerCase();
+  const groups = keyword
+    ? localDanmuGroups.filter(group => String(group.title || '').toLocaleLowerCase().includes(keyword))
+    : localDanmuGroups;
+  renderLocalDanmuGroups(box, groups, keyword ? '\u672A\u627E\u5230\u5339\u914D\u6807\u9898' : '\u6682\u65E0\u8D44\u6E90');
+}
+async function loadLocalDanmuList() {
+  const box = document.getElementById('local-danmu-list'); if (!box) return;
+  try {
+    const r = await fetch(localDanmuUrl('/api/local-danmu/list'));
+    if (!r.ok) { box.replaceChildren(localDanmuElement('p', 'text-gray', r.status === 401 || r.status === 403 ? '\u8BF7\u4F7F\u7528\u6709\u6548 TOKEN \u67E5\u770B\u8D44\u6E90\u5217\u8868' : '\u8D44\u6E90\u5217\u8868\u52A0\u8F7D\u5931\u8D25')); return; }
+    const d = await r.json();
+    localDanmuGroups = d.groups || [];
+    filterLocalDanmuGroups();
+  } catch { box.replaceChildren(localDanmuElement('p', 'text-gray', '\u8D44\u6E90\u5217\u8868\u52A0\u8F7D\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5')); }
+}
+async function uploadLocalDanmu() {
+  if (localDanmuUploading) return;
+  if (localDanmuRedisUnavailable()) {
+    showLocalDanmuRedisRequired();
+    return;
+  }
+  if (!checkLocalDanmuWritePermission('\u4E0A\u4F20')) return;
+  const files = localDanmuSelectedFiles();
+  const s = document.getElementById('local-danmu-upload-status');
+  if (!files.length) { s.textContent = '\u8BF7\u9009\u62E9\u6587\u4EF6'; return; }
+  const isBatch = files.length > 1;
+  if (isBatch ? files.length !== localDanmuUploadItems.length || files.some((file, index) => file !== localDanmuUploadItems[index].file) : localDanmuUploadItems.length > 0) {
+    updateLocalDanmuUploadFiles();
+  }
+  const title = document.getElementById('local-danmu-title').value.trim();
+  if (!title) { s.textContent = '\u8BF7\u586B\u5199\u6807\u9898'; return; }
+  const year = document.getElementById('local-danmu-year').value.trim();
+  if (!year) { s.textContent = '\u8BF7\u9009\u62E9\u5E74\u4EFD'; return; }
+  const currentYear = new Date().getFullYear();
+  if (!/^[0-9]{4}$/.test(year) || Number(year) < 1900 || Number(year) > currentYear) { s.textContent = '\u5E74\u4EFD\u5FC5\u987B\u5728 1900\u2013' + currentYear + ' \u5E74\u4E4B\u95F4'; return; }
+  const type = document.getElementById('local-danmu-type').value;
+  if (type !== 'tv' && type !== 'movie' && type !== 'ova' && type !== 'special') { s.textContent = '\u8BF7\u9009\u62E9\u7C7B\u578B\uFF08tv\u3001movie\u3001ova \u6216 special\uFF09'; return; }
+  const isSeries = type === 'tv' || type === 'ova' || type === 'special';
+  if (isBatch && !isSeries) { s.textContent = '\u6279\u91CF\u5BFC\u5165\u7528\u4E8E\u540C\u4E00\u90E8\u5267\u96C6\uFF0C\u8BF7\u9009\u62E9 tv\u3001ova \u6216 special \u7C7B\u578B\uFF1B\u7535\u5F71\u8BF7\u9010\u4E2A\u4E0A\u4F20\u3002'; return; }
+  const seasonInput = document.getElementById('local-danmu-season');
+  const episodeInput = document.getElementById('local-danmu-episode');
+  const seasonValue = seasonInput.value.trim();
+  const episodeValue = episodeInput.value.trim();
+  const defaultSeason = type === 'ova' || type === 'special' ? 0 : 1;
+  const season = seasonValue ? Number(seasonValue) : (isSeries ? defaultSeason : null);
+  const episode = isBatch ? null : episodeValue ? Number(episodeValue) : (isSeries ? 1 : null);
+  if (seasonInput.validity?.badInput || (season !== null && (!Number.isSafeInteger(season) || season < 0))) { s.textContent = '\u5B63\u6570\u5FC5\u987B\u662F 0 \u6216\u6B63\u6574\u6570'; return; }
+  if (!isBatch && (episodeInput.validity?.badInput || (episode !== null && (!Number.isSafeInteger(episode) || episode < 1)))) { s.textContent = '\u96C6\u6570\u5FC5\u987B\u662F\u5927\u4E8E 0 \u7684\u6574\u6570'; return; }
+  if (isSeries && !seasonValue) seasonInput.value = String(defaultSeason);
+  if (!isBatch && isSeries && !episodeValue) episodeInput.value = '1';
+  const uploads = isBatch
+    ? localDanmuUploadItems.map(item => ({ ...item, episode: Number(item.input.value.trim()) }))
+    : [{ file: files[0], episode }];
+  if (isBatch) {
+    const episodes = new Map();
+    let invalid = false;
+    for (const item of uploads) {
+      item.status.textContent = '\u5F85\u4E0A\u4F20';
+      if (item.input.validity?.badInput || !Number.isSafeInteger(item.episode) || item.episode < 1) {
+        item.status.textContent = '\u8BF7\u586B\u5199\u6709\u6548\u96C6\u6570';
+        invalid = true;
+      } else if (episodes.has(item.episode)) {
+        item.status.textContent = '\u96C6\u6570\u91CD\u590D\uFF0C\u8BF7\u4FEE\u6539';
+        episodes.get(item.episode).status.textContent = '\u96C6\u6570\u91CD\u590D\uFF0C\u8BF7\u4FEE\u6539';
+        invalid = true;
+      } else episodes.set(item.episode, item);
+    }
+    if (invalid) { s.textContent = '\u8BF7\u5148\u586B\u5199\u6709\u6548\u4E14\u4E0D\u91CD\u590D\u7684\u96C6\u6570\uFF0C\u518D\u6279\u91CF\u4E0A\u4F20\u3002'; return; }
+  }
+  const controls = ['file', 'title', 'year', 'type', 'season', 'episode', 'upload-button']
+    .map(name => document.getElementById('local-danmu-' + name)).concat(isBatch ? uploads.map(item => item.input) : []);
+  const disabledStates = controls.map(control => control.disabled === true);
+  localDanmuUploading = true;
+  controls.forEach(control => { control.disabled = true; });
+  let succeeded = 0;
+  let failed = 0;
+  let totalComments = 0;
+  try {
+    // \u9010\u4E2A\u4E0A\u4F20\uFF0C\u907F\u514D\u5E76\u53D1\u5199\u5165 Redis \u7D22\u5F15\u65F6\u76F8\u4E92\u8986\u76D6\u3002
+    for (const [index, item] of uploads.entries()) {
+      s.textContent = isBatch ? '\u6B63\u5728\u4E0A\u4F20 ' + (index + 1) + ' / ' + uploads.length + '\uFF1A' + item.file.name : '\u6B63\u5728\u4E0A\u4F20\u5E76\u89E3\u6790\u2026';
+      if (item.status) item.status.textContent = '\u6B63\u5728\u4E0A\u4F20\u2026';
+      let errorMessage = item.file.size > 10 * 1024 * 1024 ? '\u6587\u4EF6\u5927\u5C0F\u4E0D\u80FD\u8D85\u8FC7 10 MB' : '';
+      let resource;
+      if (!errorMessage) {
+        try {
+          const fd = new FormData();
+          fd.append('file', item.file); fd.append('title', title); fd.append('year', year); fd.append('type', type);
+          if (season !== null) fd.append('season', String(season));
+          if (item.episode !== null) fd.append('episode', String(item.episode));
+          const response = await fetch(localDanmuUrl('/api/local-danmu/upload'), { method: 'POST', body: fd });
+          const data = await response.json();
+          if (!response.ok || !data.success) errorMessage = data.errorMessage || '\u4E0A\u4F20\u5931\u8D25';
+          else resource = data.resource;
+        } catch { errorMessage = '\u4E0A\u4F20\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5'; }
+      }
+      const count = Number(resource?.count) || 0;
+      if (errorMessage) failed++;
+      else { succeeded++; totalComments += count; }
+      if (item.status) item.status.textContent = errorMessage ? '\u5931\u8D25\uFF1A' + errorMessage : '\u6210\u529F \xB7 ' + count + ' \u6761\u5F39\u5E55';
+      const storedSeason = resource?.season ?? season;
+      const successText = type === 'movie'
+        ? '\u7535\u5F71\u4E0A\u4F20\u6210\u529F'
+        : storedSeason === 0
+          ? (type === 'special' ? '\u7279\u522B\u7BC7\u4E0A\u4F20\u6210\u529F' : 'OVA\u4E0A\u4F20\u6210\u529F')
+          : '\u7B2C' + (storedSeason ?? 1) + '\u5B63\u4E0A\u4F20\u6210\u529F';
+      if (!isBatch) s.textContent = errorMessage || successText + '\uFF0C\u5171 ' + count + ' \u6761\u5F39\u5E55';
+    }
+    if (isBatch) s.textContent = '\u6279\u91CF\u5BFC\u5165\u5B8C\u6210\uFF1A\u6210\u529F ' + succeeded + ' \u4E2A\uFF0C\u5931\u8D25 ' + failed + ' \u4E2A\uFF0C\u5171 ' + totalComments + ' \u6761\u5F39\u5E55';
+    if (succeeded) await loadLocalDanmuList();
+  } finally {
+    controls.forEach((control, index) => { control.disabled = disabledStates[index]; });
+    localDanmuUploading = false;
+  }
+}
+async function deleteLocalDanmu(key) {
+  if (localDanmuEditTarget) return;
+  if (localDanmuRedisUnavailable()) {
+    showLocalDanmuRedisRequired();
+    return;
+  }
+  if (!checkLocalDanmuWritePermission('\u5220\u9664')) return;
+  if (!confirm('\u786E\u8BA4\u5220\u9664\u8FD9\u4E2A\u5F39\u5E55\u6587\u4EF6\uFF1F')) return;
+  const status = document.getElementById('local-danmu-upload-status');
+  try {
+    const r = await fetch(localDanmuUrl('/api/local-danmu/' + encodeURIComponent(key)), { method: 'DELETE' });
+    const d = await r.json();
+    if (!r.ok || !d.success) { status.textContent = d.errorMessage || '\u5220\u9664\u5931\u8D25'; return; }
+    status.textContent = '\u5DF2\u5220\u9664\u5F39\u5E55\u6587\u4EF6';
+    await loadLocalDanmuList();
+  } catch { status.textContent = '\u5220\u9664\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5'; }
+}
+async function deleteLocalDanmuGroup(group) {
+  if (localDanmuEditTarget) return;
+  if (localDanmuRedisUnavailable()) {
+    showLocalDanmuRedisRequired();
+    return;
+  }
+  if (!checkLocalDanmuWritePermission('\u5220\u9664')) return;
+  const relatedGroups = localDanmuGroups.filter(item => item.title === group.title && item.year === group.year && item.type === group.type);
+  const resources = [...new Map(relatedGroups.flatMap(item => item.episodes).map(resource => [resource.resourceKey, resource])).values()];
+  if (!confirm('\u786E\u8BA4\u5220\u9664\u201C' + group.title + '\u201D\u7684\u5168\u90E8\u672C\u5730\u5F39\u5E55\u6587\u4EF6\uFF1F')) return;
+  const status = document.getElementById('local-danmu-upload-status');
+  try {
+    const responses = await Promise.all(resources.map(resource =>
+      fetch(localDanmuUrl('/api/local-danmu/' + encodeURIComponent(resource.resourceKey)), { method: 'DELETE' })
+        .then(async response => ({ response, data: await response.json() }))
+    ));
+    const failed = responses.find(({ response, data }) => !response.ok || !data.success);
+    if (failed) { status.textContent = failed.data.errorMessage || '\u5220\u9664\u5931\u8D25'; return; }
+    status.textContent = '\u5DF2\u5220\u9664\u5267\u96C6\u201C' + group.title + '\u201D\u7684\u5168\u90E8\u5F39\u5E55\u6587\u4EF6';
+    await loadLocalDanmuList();
+  } catch { status.textContent = '\u5220\u9664\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5'; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  initializeLocalDanmuForm();
+  updateLocalDanmuPermission();
+  loadLocalDanmuList();
+});
+`;var dwe=new Date().getFullYear(),Cet=Array.from({length:dwe-1900+1},(e,t)=>{let n=dwe-t;return`<option value="${n}"${t===0?" selected":""}>${n}\u5E74</option>`}).join(""),fwe=`
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="darkreader-lock">
+    <meta name="color-scheme" content="light dark">
+    <script>
+        // \u9996\u5E27\u4E3B\u9898\u5F15\u5BFC\uFF1A\u5728\u6837\u5F0F\u5E94\u7528\u524D\u628A\u5DF2\u5B58\u4E3B\u9898\u5199\u5230\u6839\u5143\u7D20\uFF0C\u4F7F\u9875\u9762\u5E95\u8272\u4ECE\u7B2C\u4E00\u5E27\u8D77\u5C31\u7528\u76EE\u6807\u4E3B\u9898
+        (function () {
+            var root = document.documentElement;
+            root.classList.add('theme-booting');
+            try {
+                var storedTheme = localStorage.getItem('logvar_ui_theme');
+                var validThemes = ['lavender','shinyo','sakura','tianyi','hatsune','sakuragi','violet','amber'];
+                if (validThemes.indexOf(storedTheme) !== -1) { root.dataset.theme = storedTheme; }
+                var storedScheme = localStorage.getItem('logvar_ui_color_scheme');
+                if (storedScheme === 'dark' || storedScheme === 'light') { root.dataset.colorScheme = storedScheme; }
+                else if (window.matchMedia('(prefers-color-scheme: dark)').matches) { root.dataset.colorScheme = 'dark'; }
+            } catch (error) {
+                // localStorage may be unavailable in restricted browser contexts.
+            }
+        })();
+    <\/script>
+    <title>LogVar\u5F39\u5E55API</title>
+    <link rel="icon" type="image/jpg" href="https://i.mji.rip/2025/09/27/eedc7b701c0fa5c1f7c175b22f441ad9.jpeg">
+    <link rel="apple-touch-icon" href="https://i.mji.rip/2025/09/27/eedc7b701c0fa5c1f7c175b22f441ad9.jpeg">
+    <style>${Z1e}</style>
+    <style>${X1e}</style>
+    <style>${J1e}</style>
+    <style>${Q1e}</style>
+    <style>${ewe}</style>
+    
+</head>
+<body data-theme="globals.uiTheme">
+    ${twe}
+    <script>
+        try {
+            var root = document.documentElement;
+            if (root.dataset.theme) { document.body.dataset.theme = root.dataset.theme; }
+            if (root.dataset.colorScheme) { document.body.dataset.colorScheme = root.dataset.colorScheme; }
+        } catch (error) {
+            // localStorage may be unavailable in restricted browser contexts.
+        }
+        requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+                document.documentElement.classList.remove('theme-booting');
+            });
+        });
+    <\/script>
+    <div class="container">
+        <!-- \u8FDB\u5EA6\u6761 -->
+        <div class="progress-container" id="progress-container">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+
+        <div class="header">
+            <div class="header-left">
+                <div class="logo-title-container">
+                    <div class="logo"><img src="https://i.mji.rip/2025/09/27/eedc7b701c0fa5c1f7c175b22f441ad9.jpeg" alt="" width="500"/></div>
+                    <h1>LogVar\u5F39\u5E55API</h1>
+                </div>
+                <div class="version-info">
+                    <span class="version-badge">${kr("tag")} \u5F53\u524D\u7248\u672C: <span id="current-version">v${T.version}</span></span>
+                    <a class="update-badge" id="update-badge" href="https://t.me/s/logvar_danmu_channel" target="_blank" rel="noopener" title="\u67E5\u770B\u66F4\u65B0\u901A\u77E5">
+                        ${kr("sparkles")} \u6700\u65B0\u7248\u672C: <span id="latest-version">\u52A0\u8F7D\u4E2D...</span>
+                    </a>
+                    <span class="api-endpoint-badge" onclick="copyApiEndpoint()" title="\u70B9\u51FB\u590D\u5236API\u7AEF\u70B9" style="cursor: pointer;">
+                        ${kr("link")} API\u7AEF\u70B9: <span id="api-endpoint" style="color: #4CAF50; font-weight: bold;">\u52A0\u8F7D\u4E2D...</span>
+                    </span>
+                </div>
+            </div>
+            <div class="nav-buttons">
+                <button class="nav-btn active" onclick="switchSection('preview', event)">\u914D\u7F6E\u9884\u89C8</button>
+                <button class="nav-btn" onclick="switchSection('logs', event)">\u65E5\u5FD7\u67E5\u770B</button>
+                <button class="nav-btn" onclick="switchSection('api', event)">\u63A5\u53E3\u8C03\u8BD5</button>
+                <button class="nav-btn" onclick="switchSection('push', event)">\u63A8\u9001\u5F39\u5E55</button>
+                <button class="nav-btn" onclick="switchSection('local-danmu', event)">\u672C\u5730\u5F39\u5E55</button>
+                <button class="nav-btn" onclick="switchSection('request-records', event)">\u8BF7\u6C42\u8BB0\u5F55</button>
+                <button class="nav-btn" onclick="switchSection('env', event)" id="env-nav-btn">\u7CFB\u7EDF\u914D\u7F6E</button>
+            </div>
+            <button class="theme-float-toggle" id="theme-scheme-toggle" onclick="toggleColorScheme()" title="\u5207\u6362\u660E\u6697\u6A21\u5F0F" aria-label="\u5207\u6362\u660E\u6697\u6A21\u5F0F" aria-pressed="false">
+                <span class="theme-toggle-icon theme-toggle-icon-light" aria-hidden="true">${kr("sun")}</span>
+                <span class="theme-toggle-icon theme-toggle-icon-dark" aria-hidden="true">${kr("moon")}</span>
+                <span class="theme-toggle-thumb" aria-hidden="true"></span>
+            </button>
+        </div>
+
+        <div class="content">
+            <!-- \u914D\u7F6E\u9884\u89C8 -->
+            <div class="section active" id="preview-section">
+                <h2>\u914D\u7F6E\u9884\u89C8</h2>
+                
+                <div id="proxy-config-container" class="error-config-banner" style="display: none;">
+                    <h3 class="error-config-title ui-icon-label">${kr("alert-triangle")} \u83B7\u53D6\u914D\u7F6E\u5931\u8D25</h3>
+                    <p class="error-config-text">
+                        \u68C0\u6D4B\u5230\u65E0\u6CD5\u83B7\u53D6\u914D\u7F6E\u3002\u5982\u679C\u60A8\u4F7F\u7528\u4E86\u590D\u6742\u7684\u53CD\u5411\u4EE3\u7406\uFF1A\u4F8B\u5982\u5C06 <code>http://{ip}:9321/</code> \u4EE3\u7406\u5230\u4E86 <code>http://{ip}:9321/danmu_api/</code>\uFF0C\u8BF7\u5728\u6B64\u5904\u624B\u52A8\u8F93\u5165\u5B8C\u6574\u7684\u53CD\u4EE3\u540E\u94FE\u63A5\uFF08\u4E0D\u5305\u542BTOKEN\u548CADMIN_TOKEN\u7684\uFF09
+                    </p>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <input type="text" id="custom-base-url" placeholder="\u4F8B\u5982: http://192.168.8.1:2333/danmu_api/ (\u7559\u7

@@ -1,0 +1,670 @@
+> Number.isFinite(time) && time >= 0)
+        .sort((a, b) => a - b);
+}
+
+function getPercentileValue(sortedValues, percentile) {
+    if (!sortedValues.length) return 0;
+    const safePercentile = Math.min(Math.max(percentile, 0), 1);
+    const index = Math.floor((sortedValues.length - 1) * safePercentile);
+    return sortedValues[index] || 0;
+}
+
+function getMedian(values) {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
+function buildTailGapThreshold(sortedValues) {
+    if (sortedValues.length < 2) return 45;
+
+    const gaps = [];
+    const startIndex = Math.max(1, sortedValues.length - 80);
+    for (let i = startIndex; i < sortedValues.length; i++) {
+        const gap = sortedValues[i] - sortedValues[i - 1];
+        if (gap > 0) {
+            gaps.push(gap);
+        }
+    }
+
+    if (!gaps.length) return 45;
+
+    const sortedGaps = [...gaps].sort((a, b) => a - b);
+    const medianGap = getMedian(sortedGaps);
+    const p90Gap = getPercentileValue(sortedGaps, 0.9);
+    return Math.min(240, Math.max(45, medianGap * 12, p90Gap * 3));
+}
+
+function estimateVideoDurationFromComments(comments) {
+    const validTimes = getValidDanmuTimes(comments);
+    if (!validTimes.length) return 0;
+    if (validTimes.length < 200) return validTimes[validTimes.length - 1];
+
+    const p995Time = getPercentileValue(validTimes, 0.995);
+    const p998Time = getPercentileValue(validTimes, 0.998);
+    const gapThreshold = buildTailGapThreshold(validTimes);
+    const trimBaseline = p998Time + Math.max(90, gapThreshold * 2);
+    let endIndex = validTimes.length - 1;
+
+    while (endIndex > 0) {
+        let tailStartIndex = endIndex;
+        while (tailStartIndex > 0) {
+            const gap = validTimes[tailStartIndex] - validTimes[tailStartIndex - 1];
+            if (gap > gapThreshold) break;
+            tailStartIndex--;
+        }
+
+        const tailClusterSize = endIndex - tailStartIndex + 1;
+        const tailClusterSpan = validTimes[endIndex] - validTimes[tailStartIndex];
+        const previousGap = tailStartIndex > 0 ? validTimes[tailStartIndex] - validTimes[tailStartIndex - 1] : 0;
+        const isIsolatedTail = tailStartIndex > 0
+            && tailClusterSize <= 2
+            && tailClusterSpan <= 15
+            && previousGap > gapThreshold;
+
+        if (!isIsolatedTail || validTimes[endIndex] <= trimBaseline) {
+            break;
+        }
+
+        endIndex = tailStartIndex - 1;
+    }
+
+    return Math.max(validTimes[Math.max(endIndex, 0)] || 0, p995Time);
+}
+
+function getEffectiveDuration(comments, explicitDuration) {
+    if (Number.isFinite(explicitDuration) && explicitDuration > 0) {
+        return explicitDuration;
+    }
+    return estimateVideoDurationFromComments(comments);
+}
+
+function setBtnLoading(btn, loading) {
+    if (!btn) return;
+    if (loading) {
+        btn._origText = btn.innerHTML;
+        btn.innerHTML = '<span class="loading-spinner-small"></span>';
+        btn.disabled = true;
+    } else {
+        btn.innerHTML = btn._origText || '\u6309\u94AE';
+        btn.disabled = false;
+    }
+}
+
+// \u901A\u7528\uFF1A\u663E\u793A\u6307\u5B9A\u9762\u677F\uFF0C\u9690\u85CF\u540C\u7EA7\u5176\u4ED6\u9762\u677F
+function showDanmuView(showIds, hideIds) {
+    hideIds.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+    showIds.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'block'; });
+}
+
+// \u751F\u6210\u8FD4\u56DE\u6309\u94AEHTML
+function backBtnHtml(text, onclick) {
+    return '<button class="btn btn-back" onclick="' + onclick + '">' + uiIcon('chevron-left') + ' ' + escapeHtml(text) + '</button>';
+}
+
+function inlineJsString(value) {
+    return escapeHtml(JSON.stringify(String(value || '')));
+}
+
+function getDanmuSourceUrl(value) {
+    const sourceUrl = String(value || '').trim();
+    if (!sourceUrl) return '';
+    try {
+        const parsedUrl = new URL(sourceUrl);
+        return parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:' ? sourceUrl : '';
+    } catch (error) {
+        return '';
+    }
+}
+
+function renderDanmuSourceUrl() {
+    const sourceUrl = getDanmuSourceUrl(danmuTestState.currentSourceUrl);
+    if (!sourceUrl) return '';
+    const escapedUrl = escapeHtml(sourceUrl);
+    return '<div class="danmu-source-url">' +
+        '<span class="danmu-source-url-label">\u6765\u6E90\u5730\u5740</span>' +
+        '<span class="danmu-source-url-value" title="' + escapedUrl + '">' + escapedUrl + '</span>' +
+        '<div class="danmu-source-url-actions">' +
+            '<button type="button" class="btn btn-sm btn-primary" onclick="copyDanmuSourceUrl(this)">\u590D\u5236</button>' +
+            '<a class="btn btn-sm btn-success" href="' + escapedUrl + '" target="_blank" rel="noopener noreferrer">\u6253\u5F00</a>' +
+        '</div>' +
+    '</div>';
+}
+
+function copyDanmuSourceUrl(button) {
+    const sourceUrl = getDanmuSourceUrl(danmuTestState.currentSourceUrl);
+    if (!sourceUrl) return;
+
+    const done = function() {
+        const originalText = button.textContent;
+        button.textContent = '\u5DF2\u590D\u5236';
+        setTimeout(function() { button.textContent = originalText; }, 1500);
+        addLog('\u6765\u6E90\u5730\u5740\u5DF2\u590D\u5236', 'success');
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(sourceUrl).then(done).catch(function() {
+            fallbackCopy(sourceUrl, done);
+        });
+    } else {
+        fallbackCopy(sourceUrl, done);
+    }
+}
+
+function createDanmuCallTrace(mode, inputText) {
+    return {
+        mode: mode || 'manual',
+        inputText: inputText || '',
+        steps: [],
+        startedAt: performance.now()
+    };
+}
+
+function cloneDanmuCallTrace(trace) {
+    if (!trace) return null;
+    return {
+        mode: trace.mode,
+        inputText: trace.inputText,
+        startedAt: performance.now(),
+        steps: (trace.steps || []).map(step => Object.assign({}, step))
+    };
+}
+
+function createDanmuCallStep(step) {
+    return Object.assign({
+        name: '',
+        method: 'GET',
+        url: '',
+        params: '',
+        result: '',
+        elapsed: 0,
+        status: 'success'
+    }, step);
+}
+
+function addDanmuCallStep(trace, step) {
+    if (!trace) return;
+    trace.steps.push(createDanmuCallStep(step));
+}
+
+function finishDanmuCallStep(trace, startedAt, step) {
+    addDanmuCallStep(trace, Object.assign({}, step, {
+        elapsed: performance.now() - startedAt
+    }));
+}
+
+function finishDanmuCallFailure(trace, startedAt, step, error) {
+    const message = error && error.message ? error.message : String(error || '\u672A\u77E5\u9519\u8BEF');
+    finishDanmuCallStep(trace, startedAt, Object.assign({
+        status: 'error',
+        result: '\u5931\u8D25\uFF1A' + message
+    }, step));
+}
+
+function finishDanmuCallEmpty(trace, startedAt, step, message) {
+    finishDanmuCallStep(trace, startedAt, Object.assign({
+        status: 'empty',
+        result: message || '\u65E0\u7ED3\u679C'
+    }, step));
+}
+
+function safeDanmuApiPath(path) {
+    return String(path || '').replace(new RegExp('^/[^/]+/api/'), '/<TOKEN>/api/');
+}
+
+function renderDanmuCallTrace(trace) {
+    return '';
+}
+
+function getDanmuCallTraceTotalMs(trace) {
+    if (!trace || !Array.isArray(trace.steps) || trace.steps.length === 0) return 0;
+    return trace.steps.reduce((sum, step) => sum + (Number(step.elapsed) || 0), 0);
+}
+
+function renderDanmuCallFailure(trace, title, message, source) {
+    let html = '<div class="danmu-result-toolbar">';
+    if (source === 'manual-episode') {
+        html += backBtnHtml('\u8FD4\u56DE\u5217\u8868', 'backToEpisodeList()');
+    } else if (source === 'manual-anime') {
+        html += backBtnHtml('\u8FD4\u56DE\u641C\u7D22\u7ED3\u679C', 'backToManualSearch()');
+    }
+    html += '</div>';
+    html += '<div class="danmu-result-error">' + escapeHtml(title || '\u8C03\u7528\u5931\u8D25') + '\uFF1A' + escapeHtml(message || '\u8BF7\u6C42\u5931\u8D25') + '</div>';
+    html += renderDanmuCallTrace(trace);
+    return html;
+}
+
+function showDanmuCallTraceFailure(trace, title, message, source) {
+    const resultArea = document.getElementById('danmu-result-area');
+    if (!resultArea) return;
+    resultArea.innerHTML = renderDanmuCallFailure(trace, title, message, source);
+    resultArea.style.display = 'block';
+}
+
+function getDanmuCallTraceTotalSeconds(trace, fallbackSeconds) {
+    const totalMs = getDanmuCallTraceTotalMs(trace);
+    if (totalMs > 0) return (totalMs / 1000).toFixed(2);
+    return fallbackSeconds || '0.00';
+}
+
+function formatCallElapsed(ms) {
+    if (!Number.isFinite(ms)) return '--';
+    return ms >= 1000 ? (ms / 1000).toFixed(2) + 's' : Math.round(ms) + 'ms';
+}
+
+function startDanmuFlowRequest() {
+    const requestId = ++danmuTestState.nextDanmuFlowRequestId;
+    danmuTestState.activeDanmuFlowRequestId = requestId;
+    danmuTestState.activeManualBangumiRequestId = 0;
+    invalidateActiveDanmuRequest();
+    return requestId;
+}
+
+function isCurrentDanmuFlowRequest(requestId) {
+    return danmuTestState.activeDanmuFlowRequestId === requestId;
+}
+
+function startManualBangumiRequest() {
+    const requestId = ++danmuTestState.nextManualBangumiRequestId;
+    danmuTestState.activeManualBangumiRequestId = requestId;
+    danmuTestState.activeDanmuFlowRequestId = 0;
+    invalidateActiveDanmuRequest();
+    return requestId;
+}
+
+function isCurrentManualBangumiRequest(requestId) {
+    return danmuTestState.activeManualBangumiRequestId === requestId;
+}
+
+function invalidateActiveDanmuRequest() {
+    danmuTestState.activeDanmuRequestId = 0;
+}
+
+function setDanmuFlowButtonLoading(btn, requestId, loading) {
+    if (!btn) return;
+    if (loading) {
+        btn._danmuFlowRequestId = requestId;
+        setBtnLoading(btn, true);
+        return;
+    }
+    if (btn._danmuFlowRequestId === requestId) {
+        setBtnLoading(btn, false);
+        btn._danmuFlowRequestId = 0;
+    }
+}
+
+// =====================
+// \u81EA\u52A8\u5339\u914D\u6D4B\u8BD5
+// =====================
+function resetManualFavoriteButton() {
+    danmuTestState.favoriteSearchKeyword = '';
+    danmuTestState.favoriteAnimeTitle = '';
+    danmuTestState.favoriteKeyword = '';
+    danmuTestState.isFavorite = false;
+    const button = document.getElementById('manual-favorite-btn');
+    if (!button) return;
+    button.classList.remove('btn-danger');
+    button.classList.add('btn-success');
+    button.disabled = true;
+    button.textContent = '\u6536\u85CF';
+    button.title = favoriteState.favoriteSupported
+        ? '\u8BF7\u5148\u5B8C\u6210\u624B\u52A8\u641C\u7D22'
+        : (favoriteState.favoriteSupportMessage || '\u5F53\u524D\u90E8\u7F72\u672A\u914D\u7F6E Redis\uFF0C\u6536\u85CF\u529F\u80FD\u4E0D\u53EF\u7528');
+}
+
+function renderManualFavoriteButton() {
+    const button = document.getElementById('manual-favorite-btn');
+    if (!button || !danmuTestState.favoriteSearchKeyword) return;
+    const title = danmuTestState.favoriteAnimeTitle || danmuTestState.favoriteSearchKeyword;
+    if (!favoriteState.favoriteSupported) {
+        button.disabled = true;
+        button.classList.remove('btn-danger');
+        button.classList.add('btn-success');
+        button.textContent = '\u6536\u85CF\uFF08\u9700 Redis\uFF09';
+        button.title = favoriteState.favoriteSupportMessage || '\u5F53\u524D\u4E91\u90E8\u7F72\u672A\u914D\u7F6E Redis\uFF0C\u6536\u85CF\u529F\u80FD\u4E0D\u53EF\u7528';
+        return;
+    }
+    button.disabled = false;
+    button.classList.toggle('btn-success', !danmuTestState.isFavorite);
+    button.classList.toggle('btn-danger', danmuTestState.isFavorite);
+    button.textContent = (danmuTestState.isFavorite ? '\u53D6\u6D88\u6536\u85CF \xB7 ' : '\u6536\u85CF \xB7 ') + title;
+    button.title = danmuTestState.isFavorite ? '\u53D6\u6D88\u6536\u85CF\u300C' + title + '\u300D' : '\u6536\u85CF\u300C' + title + '\u300D';
+}
+
+function setManualFavoriteButton(keyword) {
+    const animeTitle = keyword;
+    const normalizedKeyword = String(keyword || '').trim().toLocaleLowerCase();
+    const normalizedTitle = String(animeTitle || '').trim().toLocaleLowerCase();
+    const favorite = favoriteState.items.find(item => {
+        const favoriteKeyword = String(item.keyword || '').trim().toLocaleLowerCase();
+        const favoriteTitle = String(item.animeTitle || '').trim().toLocaleLowerCase();
+        return favoriteKeyword === normalizedKeyword || favoriteTitle === normalizedTitle ||
+            (favoriteKeyword.length >= 2 && normalizedKeyword.includes(favoriteKeyword)) ||
+            (normalizedKeyword.length >= 2 && favoriteKeyword.includes(normalizedKeyword));
+    });
+
+    danmuTestState.favoriteSearchKeyword = keyword;
+    danmuTestState.favoriteAnimeTitle = animeTitle;
+    danmuTestState.favoriteKeyword = favorite?.keyword || '';
+    danmuTestState.isFavorite = !!favorite;
+
+    const button = document.getElementById('manual-favorite-btn');
+    if (!button) return;
+    renderManualFavoriteButton();
+}
+
+async function favoriteManualSearch() {
+    const button = document.getElementById('manual-favorite-btn');
+    const inputKeyword = document.getElementById('manual-search-keyword')?.value.trim() || '';
+    if (!button || !inputKeyword) {
+        resetManualFavoriteButton();
+        return;
+    }
+    if (!favoriteState.favoriteSupported) {
+        customAlert(favoriteState.favoriteSupportMessage || '\u5F53\u524D\u4E91\u90E8\u7F72\u672A\u914D\u7F6E Redis\uFF0C\u6536\u85CF\u529F\u80FD\u4E0D\u53EF\u7528');
+        return;
+    }
+    if (inputKeyword !== danmuTestState.favoriteSearchKeyword) {
+        resetManualFavoriteButton();
+        return;
+    }
+    const keyword = danmuTestState.favoriteSearchKeyword;
+    const removing = danmuTestState.isFavorite;
+
+    setBtnLoading(button, true);
+    try {
+        const response = await fetch(buildApiUrl(removing ? '/api/v2/favorite/remove' : '/api/v2/favorite/add'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keyword: removing ? danmuTestState.favoriteKeyword || keyword : keyword })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || (removing ? '\u53D6\u6D88\u6536\u85CF\u5931\u8D25' : '\u6536\u85CF\u5931\u8D25'));
+
+        if (removing) {
+            const removedKeyword = danmuTestState.favoriteKeyword || keyword;
+            favoriteState.items = favoriteState.items.filter(item => item.keyword !== removedKeyword);
+            danmuTestState.isFavorite = false;
+            danmuTestState.favoriteKeyword = '';
+        } else {
+            danmuTestState.isFavorite = true;
+            danmuTestState.favoriteKeyword = data.keyword || keyword;
+        }
+        addLog(data.message || (removing ? '\u5DF2\u53D6\u6D88\u6536\u85CF' : '\u6536\u85CF\u6210\u529F'), 'success');
+        await loadFavoriteList(false);
+    } catch (error) {
+        customAlert((removing ? '\u53D6\u6D88\u6536\u85CF\u5931\u8D25: ' : '\u6536\u85CF\u5931\u8D25: ') + error.message);
+        addLog((removing ? '\u53D6\u6D88\u6536\u85CF\u5931\u8D25: ' : '\u6536\u85CF\u5931\u8D25: ') + error.message, 'error');
+    } finally {
+        setBtnLoading(button, false);
+        renderManualFavoriteButton();
+    }
+}
+
+function formatFavoriteTime(timestamp) {
+    if (!timestamp) return '\u672A\u77E5\u65F6\u95F4';
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? '\u672A\u77E5\u65F6\u95F4' : date.toLocaleString();
+}
+
+function formatFavoriteSchedule(schedule) {
+    if (!schedule) return '';
+    const frequency = schedule.frequency === 'weekly' ? '\u6BCF\u5468' : '\u6BCF\u5929';
+    const weekdayNames = ['', '\u5468\u4E00', '\u5468\u4E8C', '\u5468\u4E09', '\u5468\u56DB', '\u5468\u4E94', '\u5468\u516D', '\u5468\u65E5'];
+    const weekday = schedule.frequency === 'weekly' ? (weekdayNames[Number(schedule.weekday)] || '') : '';
+    const time = schedule.time || '--:--';
+    return frequency + (weekday ? ' ' + weekday : '') + ' ' + time;
+}
+
+function formatFavoriteNextRun(timestamp) {
+    if (!timestamp) return '';
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+}
+
+function formatFavoriteLastStatus(schedule) {
+    if (!schedule) return '';
+    if (schedule.lastStatus === 'failed') return '\u4E0A\u6B21\u5931\u8D25' + (schedule.lastError ? '\uFF1A' + schedule.lastError : '');
+    if (schedule.lastStatus === 'success') return '\u4E0A\u6B21\u6210\u529F';
+    return '';
+}
+
+function normalizeFavoriteTime(value) {
+    const cleaned = String(value || '').trim();
+    if (!cleaned) return '';
+    const match = /^(\\d{1,2}):(\\d{2})(?::\\d{2})?$/.exec(cleaned);
+    if (!match) return '';
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour > 23 || minute > 59) return '';
+    return String(hour).padStart(2, '0') + ':' + match[2];
+}
+
+function renderFavoriteItem(item) {
+    const imageUrl = escapeHtml(item.imageUrl || '');
+    const keyword = escapeHtml(item.keyword || '');
+    const title = escapeHtml(item.animeTitle || item.keyword || '\u672A\u547D\u540D\u5267\u96C6');
+    const source = escapeHtml(item.source || '\u672A\u77E5\u6765\u6E90');
+    const episodeText = Number(item.episodeCount) > 0 ? item.episodeCount + ' \u96C6' : '\u96C6\u6570\u672A\u77E5';
+    const schedule = item.refreshSchedule;
+    const scheduleText = schedule ? formatFavoriteSchedule(schedule) : '\u5B9A\u65F6\u5237\u65B0';
+    const scheduleTitle = favoriteState.scheduledRefreshSupported ? '\u8BBE\u7F6E\u5B9A\u65F6\u5237\u65B0' : '\u5B9A\u65F6\u5237\u65B0\u4EC5\u652F\u6301 Node/Docker \u90E8\u7F72';
+    const scheduleDisabled = favoriteState.scheduledRefreshSupported ? '' : ' disabled';
+    const lastStatusText = formatFavoriteLastStatus(schedule);
+    const scheduleMeta = schedule
+        ? '\u5B9A\u65F6\u5237\u65B0\uFF1A' + escapeHtml(formatFavoriteSchedule(schedule)) + (schedule.nextRunAt ? ' \xB7 \u4E0B\u6B21 ' + escapeHtml(formatFavoriteNextRun(schedule.nextRunAt)) : '') + (lastStatusText ? ' \xB7 ' + escapeHtml(lastStatusText) : '')
+        : '\u5B9A\u65F6\u5237\u65B0\uFF1A\u672A\u8BBE\u7F6E';
+    return \`
+        <div class="env-item favorite-item">
+            <div class="env-info favorite-info-row">
+                \${imageUrl ? '<img class="favorite-cover" src="' + imageUrl + '" alt="" loading="lazy" onerror="applyAnimeCoverFallback(this)">' : ''}
+                <div class="favorite-copy">
+                    <strong>\${title}</strong>
+                    <div class="favorite-meta">\u6765\u6E90\uFF1A\${source} \xB7 \${episodeText} \xB7 \${item.resultsCount || 0} \u4E2A\u641C\u7D22\u7ED3\u679C</div>
+                    <div class="favorite-meta">\u6536\u85CF\u65F6\u95F4\uFF1A\${escapeHtml(formatFavoriteTime(item.timestamp))}</div>
+                    <div class="favorite-meta">\u6700\u8FD1\u5237\u65B0\u65F6\u95F4\uFF1A\${escapeHtml(formatFavoriteTime(item.lastRefreshAt || item.timestamp))}</div>
+                    <div class="favorite-meta">\${scheduleMeta}</div>
+                </div>
+            </div>
+            <div class="env-actions">
+                <button class="btn \${schedule ? 'btn-success' : 'btn-primary'} favorite-schedule-btn" data-keyword="\${keyword}" onclick="openFavoriteScheduleModal(this.dataset.keyword)" title="\${scheduleTitle}"\${scheduleDisabled}>\${escapeHtml(scheduleText)}</button>
+                <button class="btn btn-primary" data-keyword="\${keyword}" onclick="refreshFavoriteItem(this.dataset.keyword, this)">\u5237\u65B0</button>
+                <button class="btn btn-danger" data-keyword="\${keyword}" data-title="\${title}" onclick="removeFavoriteItem(this.dataset.keyword, this.dataset.title, this)">\u5220\u9664</button>
+            </div>
+        </div>
+    \`;
+}
+
+function renderFavoriteListView() {
+    const list = document.getElementById('favorite-list');
+    const status = document.getElementById('favorite-list-status');
+    if (!list) return;
+
+    if (favoriteState.loading && !favoriteState.loaded) {
+        if (status) status.textContent = '\u6536\u85CF \xB7 \u6B63\u5728\u52A0\u8F7D';
+        list.innerHTML = '<p class="text-gray padding-20 text-center">\u6B63\u5728\u52A0\u8F7D\u6536\u85CF...</p>';
+        return;
+    }
+    if (favoriteState.error) {
+        if (status) status.textContent = '\u6536\u85CF \xB7 \u52A0\u8F7D\u5931\u8D25';
+        list.innerHTML = \`<div class="preview-empty"><strong>\u6536\u85CF\u52A0\u8F7D\u5931\u8D25</strong><span>\${escapeHtml(favoriteState.error)}</span></div>\`;
+        return;
+    }
+
+    if (!favoriteState.favoriteSupported) {
+        if (status) status.textContent = '\u6536\u85CF\u4E0D\u53EF\u7528 \xB7 \u672A\u914D\u7F6E Redis';
+        list.innerHTML = '<div class="preview-empty"><strong>\u5F53\u524D\u90E8\u7F72\u672A\u542F\u7528\u6536\u85CF</strong><span>' +
+            escapeHtml(favoriteState.favoriteSupportMessage || '\u4E91\u5E73\u53F0\u8BF7\u914D\u7F6E UPSTASH_REDIS_REST_URL \u548C UPSTASH_REDIS_REST_TOKEN \u540E\u91CD\u65B0\u90E8\u7F72') +
+            '</span></div>';
+        return;
+    }
+
+    const normalizedQuery = favoriteState.searchQuery.toLocaleLowerCase();
+    const items = normalizedQuery
+        ? favoriteState.items.filter(item => [item.keyword, item.animeTitle, item.source].join(' ').toLocaleLowerCase().includes(normalizedQuery))
+        : favoriteState.items;
+    if (status) status.textContent = '\u6536\u85CF \xB7 ' + items.length + ' \u9879';
+    list.innerHTML = items.length
+        ? items.map(renderFavoriteItem).join('')
+        : '<div class="preview-empty"><strong>\u6682\u65E0\u6536\u85CF</strong><span>\u8BF7\u5148\u5728\u624B\u52A8\u5339\u914D\u6D4B\u8BD5\u4E2D\u6DFB\u52A0\u6536\u85CF</span></div>';
+}
+
+function handleFavoriteSearch(event) {
+    favoriteState.searchQuery = event.target.value.trim();
+    renderFavoriteListView();
+}
+
+async function loadFavoriteList(shouldRender = true) {
+    favoriteState.loading = true;
+    favoriteState.error = '';
+    if (shouldRender) renderFavoriteListView();
+    try {
+        const response = await fetch(buildApiUrl('/api/v2/favorite/list'));
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || 'HTTP ' + response.status);
+        favoriteState.items = Array.isArray(data.favorites) ? data.favorites : [];
+        // serverless \u5E73\u53F0\u53EA\u6709\u5728 Redis \u53EF\u7528\u65F6\u624D\u80FD\u8DE8\u51B7\u542F\u52A8\u6301\u4E45\u5316\u6536\u85CF\u3002
+        // \u517C\u5BB9\u65E7\u7248\u672C\u63A5\u53E3\uFF1A\u7F3A\u5C11\u5B57\u6BB5\u65F6\u6309 Node \u5E73\u53F0\u63A8\u65AD\uFF0C\u907F\u514D\u8BEF\u7981\u7528\u672C\u5730\u90E8\u7F72\u3002
+        favoriteState.favoriteSupported = data.favoriteSupported === true
+            || (data.favoriteSupported === undefined && data.scheduledRefreshSupported === true);
+        favoriteState.favoriteSupportMessage = String(data.favoriteSupportMessage || '');
+        favoriteState.scheduledRefreshSupported = data.scheduledRefreshSupported === true;
+        favoriteState.loaded = true;
+    } catch (error) {
+        favoriteState.error = error.message;
+        addLog('\u6536\u85CF\u5217\u8868\u52A0\u8F7D\u5931\u8D25: ' + error.message, 'error');
+    } finally {
+        favoriteState.loading = false;
+        if (shouldRender) renderFavoriteListView();
+    }
+}
+
+function toggleFavoriteScheduleWeekday() {
+    const frequency = document.getElementById('favorite-schedule-frequency');
+    const group = document.getElementById('favorite-schedule-weekday-group');
+    if (group && frequency) group.style.display = frequency.value === 'weekly' ? '' : 'none';
+}
+
+function openFavoriteScheduleModal(keyword) {
+    if (!favoriteState.scheduledRefreshSupported) {
+        customAlert('\u5B9A\u65F6\u5237\u65B0\u4EC5\u652F\u6301 Node/Docker \u90E8\u7F72');
+        return;
+    }
+    const item = favoriteState.items.find(entry => entry.keyword === keyword);
+    const schedule = item?.refreshSchedule;
+    document.getElementById('favorite-schedule-keyword').value = keyword;
+    document.getElementById('favorite-schedule-frequency').value = schedule?.frequency || 'daily';
+    document.getElementById('favorite-schedule-weekday').value = String(schedule?.weekday || 1);
+    toggleFavoriteScheduleWeekday();
+    document.getElementById('favorite-schedule-modal').classList.add('active');
+    lockPageScroll();
+    // \u5F39\u7A97\u663E\u793A\u540E\u518D\u586B\u5145\u65F6\u95F4\uFF0C\u907F\u514D\u90E8\u5206\u6D4F\u89C8\u5668\u5728\u9690\u85CF\u72B6\u6001\u4E0B\u4E22\u5F03 time \u8F93\u5165\u6846\u7684\u503C
+    document.getElementById('favorite-schedule-time').value = schedule?.time || '03:00';
+}
+
+function closeFavoriteScheduleModal() {
+    const modal = document.getElementById('favorite-schedule-modal');
+    if (modal) modal.classList.remove('active');
+    unlockPageScroll();
+}
+
+async function saveFavoriteSchedule() {
+    const keyword = document.getElementById('favorite-schedule-keyword').value;
+    const frequency = document.getElementById('favorite-schedule-frequency').value;
+    const time = normalizeFavoriteTime(document.getElementById('favorite-schedule-time').value);
+    const weekday = Number(document.getElementById('favorite-schedule-weekday').value);
+    if (!keyword || !time) {
+        customAlert('\u8BF7\u9009\u62E9\u6709\u6548\u7684\u5237\u65B0\u65F6\u95F4');
+        return;
+    }
+    try {
+        const response = await fetch(buildApiUrl('/api/v2/favorite/schedule'), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keyword, schedule: { frequency, time, ...(frequency === 'weekly' ? { weekday } : {}) } })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '\u8BBE\u7F6E\u5931\u8D25');
+        closeFavoriteScheduleModal();
+        addLog(data.message || '\u5B9A\u65F6\u5237\u65B0\u8BBE\u7F6E\u6210\u529F', 'success');
+        await loadFavoriteList();
+    } catch (error) {
+        customAlert('\u8BBE\u7F6E\u5B9A\u65F6\u5237\u65B0\u5931\u8D25: ' + error.message);
+        addLog('\u8BBE\u7F6E\u5B9A\u65F6\u5237\u65B0\u5931\u8D25: ' + error.message, 'error');
+    }
+}
+
+async function disableFavoriteSchedule() {
+    const keyword = document.getElementById('favorite-schedule-keyword').value;
+    if (!keyword) return;
+    const confirmed = await customConfirm('\u786E\u5B9A\u5173\u95ED\u8BE5\u5267\u96C6\u7684\u5B9A\u65F6\u5237\u65B0\u5417\uFF1F');
+    if (!confirmed) return;
+    try {
+        const response = await fetch(buildApiUrl('/api/v2/favorite/schedule'), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keyword, schedule: null })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '\u5173\u95ED\u5931\u8D25');
+        closeFavoriteScheduleModal();
+        addLog(data.message || '\u5DF2\u5173\u95ED\u5B9A\u65F6\u5237\u65B0', 'success');
+        await loadFavoriteList();
+    } catch (error) {
+        customAlert('\u5173\u95ED\u5B9A\u65F6\u5237\u65B0\u5931\u8D25: ' + error.message);
+        addLog('\u5173\u95ED\u5B9A\u65F6\u5237\u65B0\u5931\u8D25: ' + error.message, 'error');
+    }
+}
+
+async function refreshFavoriteItem(keyword, button) {
+    const item = favoriteState.items.find(entry => entry.keyword === keyword);
+    const title = item?.animeTitle || item?.keyword || '\u672A\u547D\u540D\u5267\u96C6';
+    const confirmed = await customConfirm('\u786E\u5B9A\u5237\u65B0\u6536\u85CF\u300C' + title + '\u300D\u5417\uFF1F');
+    if (!confirmed) return;
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = '\u5237\u65B0\u4E2D...';
+    try {
+        const response = await fetch(buildApiUrl('/api/v2/favorite/refresh'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keyword })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '\u5237\u65B0\u5931\u8D25');
+        addLog(data.message || '\u6536\u85CF\u5237\u65B0\u6210\u529F', 'success');
+        await loadFavoriteList();
+    } catch (error) {
+        button.disabled = false;
+        button.textContent = originalText;
+        customAlert('\u5237\u65B0\u6536\u85CF\u5931\u8D25: ' + error.message);
+        addLog('\u5237\u65B0\u6536\u85CF\u5931\u8D25: ' + error.message, 'error');
+    }
+}
+
+async function removeFavoriteItem(keyword, title, button) {
+    const confirmed = await customConfirm('\u786E\u5B9A\u5220\u9664\u6536\u85CF\u300C' + title + '\u300D\u5417\uFF1F');
+    if (!confirmed) return;
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = '\u5220\u9664\u4E2D...';
+    try {
+        const response = await fetch(buildApiUrl('/api/v2/favorite/remove'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keyword })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || '\u5220\u9664\u5931\u8D25');
+        addLog(data.message || '\u6536\u85CF\u5DF2\u5220\u9664', 'success');
+        await loadFavoriteList();
+    } catch (error) {
+        button.disabled = false;
+        button.textContent = originalText;
+        customAlert('\u5220\u9664\u6536\u85CF\u5931\u8D25: ' + error.message);
+        addLog('\u5220\u9664\u6536\u85CF\u5931\u8D25: ' + error.message, 'error');
+    }
+}
+
+async function autoMatchTest() {
+    const fileName = document.getElementById('auto-match-

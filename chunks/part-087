@@ -1,0 +1,566 @@
+filename').value.trim();
+    if (!fileName) { customAlert('\u8BF7\u8F93\u5165\u6587\u4EF6\u540D'); return; }
+
+    const flowRequestId = startDanmuFlowRequest();
+    const btn = document.getElementById('auto-match-btn');
+    setDanmuFlowButtonLoading(btn, flowRequestId, true);
+    document.getElementById('danmu-result-area').style.display = 'none';
+    addLog('\u81EA\u52A8\u5339\u914D\u6D4B\u8BD5: ' + fileName, 'info');
+    const trace = createDanmuCallTrace('auto', fileName);
+    danmuTestState.currentCallTrace = trace;
+    danmuTestState.currentManualSearchCallTraceBase = null;
+    danmuTestState.currentManualEpisodeCallTraceBase = null;
+
+    let matchStartedAt = 0;
+    try {
+        matchStartedAt = performance.now();
+        const resp = await fetch(buildApiUrl('/api/v2/match'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileName: fileName })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        if (!isCurrentDanmuFlowRequest(flowRequestId)) return;
+
+        if (data.isMatched && data.matches && data.matches.length > 0) {
+            const best = data.matches[0];
+            const title = (best.animeTitle || '') + ' ' + (best.episodeTitle || '');
+            finishDanmuCallStep(trace, matchStartedAt, {
+                name: '\u5339\u914D',
+                method: 'POST',
+                url: '/api/v2/match',
+                params: '\u6587\u4EF6\u540D\uFF1A' + fileName,
+                result: '\u547D\u4E2D ' + data.matches.length + ' \u4E2A\u7ED3\u679C\uFF0CepisodeId: ' + best.episodeId
+            });
+            addLog('\u81EA\u52A8\u5339\u914D\u547D\u4E2D: ' + title + ' (\u5171' + data.matches.length + '\u4E2A\u7ED3\u679C\uFF0C\u53D6\u7B2C1\u4E2A)', 'success');
+            setDanmuFlowButtonLoading(btn, flowRequestId, false);
+            const collectionMatch = String(best.episodeTitle || '').match(/(?:\u5168\u96C6|\u5408\u96C6).*?\u5171\\s*(\\d+)\\s*\u96C6/);
+            const collectionEpisodeCount = collectionMatch ? Number(collectionMatch[1]) : 0;
+            fetchDanmuForTest(best.episodeId, title, 'auto', trace, best.url, collectionEpisodeCount);
+            return;
+        } else {
+            finishDanmuCallEmpty(trace, matchStartedAt, {
+                name: '\u5339\u914D',
+                method: 'POST',
+                url: '/api/v2/match',
+                params: '\u6587\u4EF6\u540D\uFF1A' + fileName
+            }, '\u672A\u5339\u914D\u5230\u4EFB\u4F55\u7ED3\u679C');
+            customAlert('\u672A\u5339\u914D\u5230\u4EFB\u4F55\u7ED3\u679C');
+            addLog('\u81EA\u52A8\u5339\u914D\u65E0\u7ED3\u679C', 'warn');
+            showDanmuCallTraceFailure(trace, '\u81EA\u52A8\u5339\u914D\u65E0\u7ED3\u679C', '\u672A\u5339\u914D\u5230\u4EFB\u4F55\u7ED3\u679C', 'auto');
+        }
+    } catch (e) {
+        if (!isCurrentDanmuFlowRequest(flowRequestId)) return;
+        finishDanmuCallFailure(trace, matchStartedAt || performance.now(), {
+            name: '\u5339\u914D',
+            method: 'POST',
+            url: '/api/v2/match',
+            params: '\u6587\u4EF6\u540D\uFF1A' + fileName
+        }, e);
+        customAlert('\u5339\u914D\u5931\u8D25: ' + e.message);
+        addLog('\u81EA\u52A8\u5339\u914D\u5931\u8D25: ' + e.message, 'error');
+        showDanmuCallTraceFailure(trace, '\u81EA\u52A8\u5339\u914D\u5931\u8D25', e.message, 'auto');
+    } finally {
+        setDanmuFlowButtonLoading(btn, flowRequestId, false);
+    }
+}
+
+// =====================
+// \u624B\u52A8\u5339\u914D\u6D4B\u8BD5
+// =====================
+async function manualSearchAnime() {
+    const keyword = document.getElementById('manual-search-keyword').value.trim();
+    if (!keyword) {
+        resetManualFavoriteButton();
+        customAlert('\u8BF7\u8F93\u5165\u641C\u7D22\u5173\u952E\u5B57');
+        return;
+    }
+
+    const flowRequestId = startDanmuFlowRequest();
+    resetManualFavoriteButton();
+    const btn = document.getElementById('manual-search-btn');
+    setDanmuFlowButtonLoading(btn, flowRequestId, true);
+    document.getElementById('manual-anime-list').style.display = 'none';
+    document.getElementById('manual-episode-list').style.display = 'none';
+    document.getElementById('danmu-result-area').style.display = 'none';
+    addLog('\u624B\u52A8\u641C\u7D22: ' + keyword, 'info');
+    const trace = createDanmuCallTrace('manual', keyword);
+    danmuTestState.currentCallTrace = trace;
+    danmuTestState.currentManualSearchCallTraceBase = null;
+    danmuTestState.currentManualEpisodeCallTraceBase = null;
+
+    let searchStartedAt = 0;
+    let searchUrl = '';
+    try {
+        searchUrl = '/api/v2/search/anime?keyword=' + encodeURIComponent(keyword);
+        searchStartedAt = performance.now();
+        const resp = await fetch(buildApiUrl(searchUrl));
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        if (!isCurrentDanmuFlowRequest(flowRequestId)) return;
+
+        if (data.success && data.animes && data.animes.length > 0) {
+            finishDanmuCallStep(trace, searchStartedAt, {
+                name: '\u641C\u7D22',
+                method: 'GET',
+                url: searchUrl,
+                params: '\u5173\u952E\u8BCD\uFF1A' + keyword,
+                result: '\u627E\u5230 ' + data.animes.length + ' \u4E2A\u52A8\u6F2B'
+            });
+            danmuTestState.currentManualSearchCallTraceBase = cloneDanmuCallTrace(trace);
+            displayManualAnimeList(data.animes);
+            await loadFavoriteList(false);
+            if (!isCurrentDanmuFlowRequest(flowRequestId)) return;
+            setManualFavoriteButton(keyword);
+            addLog('\u641C\u7D22\u5230 ' + data.animes.length + ' \u4E2A\u52A8\u6F2B', 'success');
+        } else {
+            finishDanmuCallEmpty(trace, searchStartedAt, {
+                name: '\u641C\u7D22',
+                method: 'GET',
+                url: searchUrl,
+                params: '\u5173\u952E\u8BCD\uFF1A' + keyword
+            }, '\u672A\u627E\u5230\u76F8\u5173\u52A8\u6F2B');
+            customAlert('\u672A\u627E\u5230\u76F8\u5173\u52A8\u6F2B');
+            addLog('\u641C\u7D22\u65E0\u7ED3\u679C', 'warn');
+            showDanmuCallTraceFailure(trace, '\u641C\u7D22\u65E0\u7ED3\u679C', '\u672A\u627E\u5230\u76F8\u5173\u52A8\u6F2B', 'manual-search');
+        }
+    } catch (e) {
+        if (!isCurrentDanmuFlowRequest(flowRequestId)) return;
+        finishDanmuCallFailure(trace, searchStartedAt || performance.now(), {
+            name: '\u641C\u7D22',
+            method: 'GET',
+            url: searchUrl || '/api/v2/search/anime',
+            params: '\u5173\u952E\u8BCD\uFF1A' + keyword
+        }, e);
+        customAlert('\u641C\u7D22\u5931\u8D25: ' + e.message);
+        addLog('\u641C\u7D22\u5931\u8D25: ' + e.message, 'error');
+        showDanmuCallTraceFailure(trace, '\u641C\u7D22\u5931\u8D25', e.message, 'manual-search');
+    } finally {
+        setDanmuFlowButtonLoading(btn, flowRequestId, false);
+    }
+}
+
+function displayManualAnimeList(animes) {
+    const container = document.getElementById('manual-anime-list');
+    let html = '<h3 class="danmu-section-title danmu-section-title-spaced">\u641C\u7D22\u7ED3\u679C</h3><div class="anime-grid">';
+    animes.forEach(anime => {
+        const animeId = Number.parseInt(anime.animeId, 10);
+        if (!Number.isFinite(animeId)) return;
+        const img = escapeHtml(anime.imageUrl || 'https://placehold.co/150x200?text=No+Image');
+        html += '<div class="anime-item" onclick="manualGetBangumi(' + animeId + ')">';
+        html += '<img src="' + img + '" alt="' + escapeHtml(anime.animeTitle) + '" referrerpolicy="no-referrer" class="anime-item-img" onerror="applyAnimeCoverFallback(this)">';
+        html += '<h4 class="anime-title">' + escapeHtml(anime.animeTitle) + ' - \u5171' + (anime.episodeCount || '?') + '\u96C6</h4>';
+        html += '</div>';
+    });
+    html += '</div>';
+    container.innerHTML = html;
+    container.style.display = 'block';
+}
+
+async function manualGetBangumi(animeId) {
+    const detailRequestId = startManualBangumiRequest();
+    const requestTrace = danmuTestState.currentManualSearchCallTraceBase
+        ? cloneDanmuCallTrace(danmuTestState.currentManualSearchCallTraceBase)
+        : createDanmuCallTrace('manual', String(animeId || ''));
+    danmuTestState.currentCallTrace = requestTrace;
+    addLog('\u83B7\u53D6\u756A\u5267\u8BE6\u60C5: ' + animeId, 'info');
+    // \u9690\u85CF\u641C\u7D22\u7ED3\u679C\uFF0C\u663E\u793A\u5267\u96C6\u5217\u8868\u533A\u57DF
+    showDanmuView(['manual-episode-list'], ['manual-anime-list', 'danmu-result-area']);
+
+    let bangumiStartedAt = 0;
+    const bangumiUrl = '/api/v2/bangumi/' + animeId;
+    try {
+        bangumiStartedAt = performance.now();
+        const resp = await fetch(buildApiUrl(bangumiUrl));
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        if (!isCurrentManualBangumiRequest(detailRequestId)) return;
+
+        const episodes = data && data.bangumi && Array.isArray(data.bangumi.episodes) ? data.bangumi.episodes : [];
+        if (data.success && data.bangumi && episodes.length > 0) {
+            finishDanmuCallStep(requestTrace, bangumiStartedAt, {
+                name: '\u756A\u5267\u8BE6\u60C5',
+                method: 'GET',
+                url: bangumiUrl,
+                params: 'animeId: ' + animeId,
+                result: '\u83B7\u53D6\u5230 ' + episodes.length + ' \u4E2A\u5267\u96C6'
+            });
+            danmuTestState.currentManualEpisodeCallTraceBase = cloneDanmuCallTrace(requestTrace);
+            const declaredEpisodeCount = Math.max(
+                episodes.length,
+                Number(data.bangumi.seasons && data.bangumi.seasons[0] && data.bangumi.seasons[0].episodeCount) || 0
+            );
+            displayManualEpisodeList(data.bangumi.animeTitle, episodes, declaredEpisodeCount);
+            addLog('\u83B7\u53D6\u5230 ' + episodes.length + ' \u4E2A\u5165\u53E3\uFF0C\u5B9E\u9645\u5171 ' + declaredEpisodeCount + ' \u96C6', 'success');
+        } else {
+            finishDanmuCallEmpty(requestTrace, bangumiStartedAt, {
+                name: '\u756A\u5267\u8BE6\u60C5',
+                method: 'GET',
+                url: bangumiUrl,
+                params: 'animeId: ' + animeId
+            }, '\u8BE5\u52A8\u6F2B\u6682\u65E0\u5267\u96C6\u4FE1\u606F');
+            customAlert('\u8BE5\u52A8\u6F2B\u6682\u65E0\u5267\u96C6\u4FE1\u606F');
+            showDanmuCallTraceFailure(requestTrace, '\u756A\u5267\u8BE6\u60C5\u65E0\u5267\u96C6', '\u8BE5\u52A8\u6F2B\u6682\u65E0\u5267\u96C6\u4FE1\u606F', 'manual-anime');
+            // \u6062\u590D\u641C\u7D22\u7ED3\u679C
+            showDanmuView(['manual-anime-list'], ['manual-episode-list']);
+        }
+    } catch (e) {
+        if (!isCurrentManualBangumiRequest(detailRequestId)) return;
+        finishDanmuCallFailure(requestTrace, bangumiStartedAt || performance.now(), {
+            name: '\u756A\u5267\u8BE6\u60C5',
+            method: 'GET',
+            url: bangumiUrl,
+            params: 'animeId: ' + animeId
+        }, e);
+        customAlert('\u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u5931\u8D25: ' + e.message);
+        addLog('\u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u5931\u8D25: ' + e.message, 'error');
+        showDanmuCallTraceFailure(requestTrace, '\u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u5931\u8D25', e.message, 'manual-anime');
+        showDanmuView(['manual-anime-list'], ['manual-episode-list']);
+    }
+}
+
+function displayManualEpisodeList(animeTitle, episodes, declaredEpisodeCount) {
+    const container = document.getElementById('manual-episode-list');
+    const totalEpisodeCount = Math.max(episodes.length, Number(declaredEpisodeCount) || 0);
+    const isCollection = episodes.length === 1 && totalEpisodeCount > 1 && /\u5168\u96C6|\u5408\u96C6/.test(String(episodes[0].episodeTitle || ''));
+    let html = backBtnHtml('\u8FD4\u56DE\u641C\u7D22\u7ED3\u679C', 'backToManualSearch()');
+    html += '<h3 class="danmu-section-title danmu-section-title-spaced">\u5267\u96C6\u5217\u8868</h3>';
+    html += '<h4 class="text-yellow-gold">' + escapeHtml(animeTitle) + '</h4>';
+
+    if (isCollection) {
+        html += '<div class="jump-to-episode"><strong>\u7EA2\u679C\u5408\u96C6\uFF1A\u5171 ' + totalEpisodeCount + ' \u96C6</strong>' +
+            '<span>\u83B7\u53D6\u65F6\u4F1A\u8BF7\u6C42\u6574\u5957\u5F39\u5E55\uFF0C\u8BF7\u786E\u8BA4\u96C6\u6570\u65E0\u8BEF\u540E\u518D\u7EE7\u7EED\u3002</span></div>';
+    } else {
+        html += \`
+        <div class="jump-to-episode">
+            <span>\u8DF3\u8F6C\u5230\u7B2C</span>
+            <input type="number" id="jump-episode-input" class="jump-episode-input" placeholder="\u8F93\u5165\u96C6\u6570" min="1">
+            <span>\u96C6</span>
+            <button class="btn btn-primary btn-sm jump-episode-btn" onclick="jumpToEpisode()">\u8DF3\u8F6C</button>
+            <span class="jump-episode-total">\u5171\${totalEpisodeCount}\u96C6</span>
+        </div>\`;
+    }
+
+    html += '<div class="episode-list-container">';
+    episodes.forEach(ep => {
+        const episodeId = Number.parseInt(ep.episodeId, 10);
+        const episodeNumber = Number.parseInt(ep.episodeNumber, 10);
+        if (!Number.isFinite(episodeId) || !Number.isFinite(episodeNumber)) return;
+        const collectionEpisodeCount = isCollection ? totalEpisodeCount : 0;
+        const title = collectionEpisodeCount > 0
+            ? String(animeTitle || '') + ' \u5168\u96C6\uFF08\u5171' + collectionEpisodeCount + '\u96C6\uFF09'
+            : String(animeTitle || '') + ' \u7B2C' + episodeNumber + '\u96C6';
+        html += '<div class="episode-item" id="episode-item-' + episodeNumber + '">';
+        html += '<div class="episode-item-content"><strong>' + (collectionEpisodeCount > 0 ? '\u5168\u96C6' : '\u7B2C' + episodeNumber + '\u96C6') + '</strong> - ' + escapeHtml(ep.episodeTitle || '\u65E0\u6807\u9898') + '</div>';
+        html += '<button class="btn btn-success btn-sm" onclick="fetchDanmuForTest(' + episodeId + ', ' + inlineJsString(title) + ', \\'manual\\', null, ' + inlineJsString(ep.url) + ', ' + collectionEpisodeCount + ')">' +
+            (collectionEpisodeCount > 0 ? '\u83B7\u53D6\u5168\u96C6\u5F39\u5E55\uFF08' + collectionEpisodeCount + '\u96C6\uFF09' : '\u83B7\u53D6\u5F39\u5E55') + '</button>';
+        html += '</div>';
+    });
+    html += '</div>';
+    container.innerHTML = html;
+    container.style.display = 'block';
+    setTimeout(() => container.scrollIntoView({ behavior: 'smooth', block: 'start' }), 10);
+}
+
+// \u8FD4\u56DE\u641C\u7D22\u7ED3\u679C
+function backToManualSearch() {
+    showDanmuView(['manual-anime-list'], ['manual-episode-list', 'danmu-result-area']);
+}
+
+// \u8FD4\u56DE\u5267\u96C6\u5217\u8868
+function backToEpisodeList() {
+    showDanmuView(['manual-episode-list'], ['danmu-result-area']);
+}
+
+// \u8DF3\u8F6C\u5230\u6307\u5B9A\u96C6\u6570
+function jumpToEpisode() {
+    const episodeInput = document.getElementById('jump-episode-input');
+    const episodeNumber = parseInt(episodeInput.value);
+    
+    if (!episodeNumber || episodeNumber <= 0) {
+        customAlert('\u8BF7\u8F93\u5165\u6709\u6548\u7684\u96C6\u6570\uFF08\u6B63\u6574\u6570\uFF09');
+        return;
+    }
+    
+    // \u67E5\u627E\u5BF9\u5E94\u96C6\u6570\u7684\u5143\u7D20
+    const episodeElement = document.getElementById('episode-item-' + episodeNumber);
+    if (episodeElement) {
+        // \u6EDA\u52A8\u5230\u6307\u5B9A\u5143\u7D20\u4F4D\u7F6E
+        episodeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // \u6DFB\u52A0\u9AD8\u4EAE\u6548\u679C\u4EE5\u4FBF\u8BC6\u522B
+        episodeElement.classList.add('episode-item-highlight');
+        setTimeout(() => {
+            episodeElement.classList.remove('episode-item-highlight');
+        }, 2000);
+    } else {
+        customAlert('\u627E\u4E0D\u5230\u7B2C' + episodeNumber + '\u96C6');
+    }
+}
+
+function isCurrentDanmuRequest(requestId) {
+    return danmuTestState.activeDanmuRequestId === requestId;
+}
+
+// =====================
+// \u83B7\u53D6\u5F39\u5E55\u5E76\u5C55\u793A\u7ED3\u679C
+// =====================
+async function fetchHongguoCollectionDanmu(episodeId, resultArea, requestId) {
+    const segmentListUrl = '/api/v2/comment/' + episodeId + '?format=json&segmentflag=true';
+    const segmentListResponse = await fetch(buildApiUrl(segmentListUrl));
+    if (!segmentListResponse.ok) throw new Error('\u83B7\u53D6\u5408\u96C6\u5206\u7247\u5931\u8D25: HTTP ' + segmentListResponse.status);
+    const segmentPayload = await segmentListResponse.json();
+    const segmentData = segmentPayload && segmentPayload.comments;
+    const segments = segmentData && Array.isArray(segmentData.segmentList) ? segmentData.segmentList : [];
+    if (segments.length === 0) throw new Error('\u5408\u96C6\u6CA1\u6709\u53EF\u4E0B\u8F7D\u7684\u5F39\u5E55\u5206\u7247');
+
+    const groupedComments = new Array(segments.length);
+    let nextIndex = 0;
+    let completed = 0;
+    let firstError = null;
+    const workerCount = Math.min(4, segments.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+        while (nextIndex < segments.length) {
+            const index = nextIndex++;
+            let error = null;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                try {
+                    const response = await fetch(buildApiUrl('/api/v2/segmentcomment?format=json'), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(segments[index])
+                    });
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    const data = await response.json();
+                    groupedComments[index] = Array.isArray(data.comments) ? data.comments : [];
+                    error = null;
+                    break;
+                } catch (e) {
+                    error = e;
+                }
+            }
+            if (error && !firstError) firstError = new Error('\u7B2C ' + (index + 1) + '/' + segments.length + ' \u4E2A\u5206\u7247\u4E0B\u8F7D\u5931\u8D25: ' + error.message);
+            completed++;
+            if (isCurrentDanmuRequest(requestId)) {
+                const loadingText = resultArea.querySelector('.loading-text');
+                if (loadingText) loadingText.textContent = '\u6B63\u5728\u5206\u7247\u4E0B\u8F7D\u5408\u96C6\u5F39\u5E55... ' + completed + '/' + segments.length;
+            }
+        }
+    });
+    await Promise.all(workers);
+    if (firstError) throw firstError;
+
+    const comments = [];
+    const seen = new Set();
+    groupedComments.flat().forEach(comment => {
+        const key = String(comment.p || '') + '\\u0000' + String(comment.m || '');
+        if (seen.has(key)) return;
+        seen.add(key);
+        comments.push(comment);
+    });
+    comments.sort((left, right) => {
+        const leftTime = Number(left.t !== undefined ? left.t : String(left.p || '').split(',')[0]) || 0;
+        const rightTime = Number(right.t !== undefined ? right.t : String(right.p || '').split(',')[0]) || 0;
+        return leftTime - rightTime;
+    });
+    return {
+        errorCode: 0,
+        success: true,
+        errorMessage: '',
+        count: comments.length,
+        comments,
+        videoDuration: Number(segmentData.duration) || 0
+    };
+}
+
+async function fetchDanmuForTest(episodeId, title, source, traceBase, sourceUrl, collectionEpisodeCount) {
+    const normalizedCollectionCount = Math.max(0, Number(collectionEpisodeCount) || 0);
+    if (normalizedCollectionCount > 1) {
+        const confirmed = await customConfirm(
+            '\u8FD9\u662F\u7EA2\u679C\u5408\u96C6\uFF0C\u5171 ' + normalizedCollectionCount + ' \u96C6\u3002\\n\\n\u83B7\u53D6\u65F6\u4F1A\u4E0B\u8F7D\u6574\u5957\u5F39\u5E55\uFF0C\u8017\u65F6\u548C\u4E0A\u6E38\u8BF7\u6C42\u91CF\u90FD\u660E\u663E\u9AD8\u4E8E\u5355\u96C6\u3002\u8BF7\u786E\u8BA4\u96C6\u6570\u65E0\u8BEF\u540E\u518D\u7EE7\u7EED\u3002',
+            '\u786E\u8BA4\u4E0B\u8F7D\u7EA2\u679C\u5408\u96C6'
+        );
+        if (!confirmed) return;
+    }
+    addLog('\u83B7\u53D6\u5F39\u5E55: ' + episodeId + ' (' + title + ')', 'info');
+    const requestId = ++danmuTestState.nextDanmuRequestId;
+    danmuTestState.activeDanmuRequestId = requestId;
+    let requestTrace = null;
+    if (traceBase) {
+        requestTrace = cloneDanmuCallTrace(traceBase);
+        danmuTestState.currentCallTrace = requestTrace;
+    } else if (source === 'manual' && danmuTestState.currentManualEpisodeCallTraceBase) {
+        danmuTestState.currentCallTrace = cloneDanmuCallTrace(danmuTestState.currentManualEpisodeCallTraceBase);
+        requestTrace = danmuTestState.currentCallTrace;
+    } else {
+        requestTrace = cloneDanmuCallTrace(danmuTestState.currentCallTrace);
+        danmuTestState.currentCallTrace = requestTrace;
+    }
+    danmuTestState.currentEpisodeId = episodeId;
+    danmuTestState.currentTitle = title;
+    danmuTestState.currentDuration = 0;
+    danmuTestState.currentCollectionEpisodeCount = normalizedCollectionCount;
+    danmuTestState.currentSourceUrl = getDanmuSourceUrl(sourceUrl);
+    danmuTestState.currentSearchQuery = '';
+
+    // \u9690\u85CF\u4E0A\u7EA7\u9762\u677F
+    if (source === 'manual') {
+        showDanmuView([], ['manual-episode-list', 'manual-anime-list', 'danmu-result-area']);
+    } else {
+        showDanmuView([], ['danmu-result-area']);
+    }
+
+    // \u663E\u793A\u52A0\u8F7D\u52A8\u753B
+    const resultArea = document.getElementById('danmu-result-area');
+    resultArea.innerHTML = '<div class="danmu-loading"><div class="loading-spinner"></div><div class="loading-text">\u6B63\u5728\u83B7\u53D6\u5F39\u5E55\u6570\u636E...</div></div>';
+    resultArea.style.display = 'block';
+
+    const startTime = performance.now();
+    try {
+        const commentUrl = '/api/v2/comment/' + episodeId + '?format=json&duration=true';
+        const data = normalizedCollectionCount > 1
+            ? await fetchHongguoCollectionDanmu(episodeId, resultArea, requestId)
+            : await fetch(buildApiUrl(commentUrl)).then(resp => {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.json();
+            });
+        const requestParams = normalizedCollectionCount > 1
+            ? 'episodeId: ' + episodeId + '\uFF0C\u7EA2\u679C\u5408\u96C6\u5206\u7247\u4E0B\u8F7D\uFF0C\u5171' + normalizedCollectionCount + '\u96C6'
+            : 'episodeId: ' + episodeId + '\uFF0Cformat=json\uFF0Cduration=true';
+        if (!isCurrentDanmuRequest(requestId)) return;
+        const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
+        const durationSeconds = Number((data && data.videoDuration) || 0);
+
+        if (!data.comments || data.comments.length === 0) {
+            finishDanmuCallEmpty(requestTrace, startTime, {
+                name: '\u5F39\u5E55',
+                method: 'GET',
+                url: commentUrl,
+                params: requestParams
+            }, '\u8BE5\u5267\u96C6\u6682\u65E0\u5F39\u5E55\u6570\u636E');
+            customAlert('\u8BE5\u5267\u96C6\u6682\u65E0\u5F39\u5E55\u6570\u636E');
+            addLog('\u65E0\u5F39\u5E55\u6570\u636E', 'warn');
+            const failureSource = source === 'manual' ? 'manual-episode' : source;
+            resultArea.innerHTML = renderDanmuCallFailure(requestTrace, '\u65E0\u5F39\u5E55\u6570\u636E', '\u8BE5\u5267\u96C6\u6682\u65E0\u5F39\u5E55\u6570\u636E', failureSource);
+            resultArea.style.display = 'block';
+            return;
+        }
+
+        finishDanmuCallStep(requestTrace, startTime, {
+            name: '\u5F39\u5E55',
+            method: 'GET',
+            url: commentUrl,
+            params: requestParams,
+            result: data.comments.length + ' \u6761\u5F39\u5E55'
+        });
+
+        addLog('\u83B7\u53D6\u5230 ' + data.comments.length + ' \u6761\u5F39\u5E55, \u8017\u65F6 ' + elapsed + 's', 'success');
+
+        danmuTestState.allComments = data.comments;
+        danmuTestState.currentFilter = 'all';
+        danmuTestState.displayedCount = 0;
+        danmuTestState.currentDuration = durationSeconds;
+
+        // \u91CD\u5EFA\u7ED3\u679C\u533A\u5185\u5BB9\uFF1Aauto\u6A21\u5F0F\u53EA\u6709\u5BFC\u51FA\u6309\u94AE\uFF0Cmanual\u6A21\u5F0F\u6709\u8FD4\u56DE+\u5BFC\u51FA
+        let toolbarHtml = '<div class="danmu-result-toolbar">';
+        if (source === 'manual') {
+            toolbarHtml += backBtnHtml('\u8FD4\u56DE\u5217\u8868', 'backToEpisodeList()');
+        }
+        toolbarHtml += '<div class="danmu-export-btns">' +
+                '<select id="danmu-export-format" class="danmu-export-select" aria-label="\u5BFC\u51FA\u683C\u5F0F">' +
+                    '<optgroup label="\u901A\u7528\u683C\u5F0F">' +
+                        '<option value="json">\u901A\u7528 JSON</option>' +
+                        '<option value="xml">Bilibili XML\uFF08\u5185\u7F6E\uFF09</option>' +
+                        '<option value="ass">ASS \u5B57\u5E55</option>' +
+                    '</optgroup>' +
+                    '<optgroup label="\u64AD\u653E\u5668\u683C\u5F0F">' +
+                        '<option value="ddplay.json">\u5F39\u5F39Play JSON</option>' +
+                        '<option value="dplayer.json">DPlayer JSON</option>' +
+                        '<option value="artplayer.json">ArtPlayer JSON</option>' +
+                        '<option value="vod.json">VOD JSON</option>' +
+                        '<option value="baha.json">\u5DF4\u54C8\u59C6\u7279 JSON</option>' +
+                    '</optgroup>' +
+                    '<optgroup label="\u9AD8\u7EA7\u683C\u5F0F">' +
+                        '<option value="bili.xml">Bilibili XML\uFF08DanUni\uFF09</option>' +
+                        '<option value="danuni.json">DanUni JSON</option>' +
+                        '<option value="danuni.binpb">DanUni Protobuf</option>' +
+                    '</optgroup>' +
+                '</select>' +
+                '<button class="btn btn-sm btn-primary" onclick="exportDanmu()">\u5BFC\u51FA</button>' +
+            '</div></div>';
+
+        const filterCounts = getDanmuFilterCounts(data.comments);
+        resultArea.innerHTML =
+            toolbarHtml +
+            renderDanmuSourceUrl() +
+            '<div class="danmu-stats" id="danmu-stats"></div>' +
+            renderDanmuCallTrace(requestTrace) +
+            '<div class="danmu-heatmap-container"><h3 class="danmu-section-title">\u5F39\u5E55\u70ED\u529B\u56FE</h3><div class="danmu-heatmap" id="danmu-heatmap"></div></div>' +
+            '<div class="danmu-list-area"><h3 class="danmu-section-title">\u5F39\u5E55\u5217\u8868</h3>' +
+                '<div class="danmu-list-tools">' +
+                    '<div class="preview-search danmu-search">' +
+                        '<input type="search" id="danmu-search-input" placeholder="\u641C\u7D22\u5F39\u5E55\u5185\u5BB9" aria-label="\u641C\u7D22\u5F39\u5E55\u5185\u5BB9" autocomplete="off" oninput="handleDanmuSearch(event)">' +
+                        '<button type="button" class="preview-search-clear" id="danmu-search-clear" onclick="clearDanmuSearch()" title="\u6E05\u9664\u641C\u7D22" aria-label="\u6E05\u9664\u641C\u7D22" hidden>&times;</button>' +
+                    '</div>' +
+                    '<span class="danmu-search-status" id="danmu-search-status" aria-live="polite"></span>' +
+                '</div>' +
+                renderDanmuFilterTabs(filterCounts) +
+                '<div class="danmu-list" id="danmu-list"></div>' +
+                '<button class="btn btn-primary danmu-load-more" id="danmu-load-more" onclick="loadMoreDanmu()">\u52A0\u8F7D\u66F4\u591A</button>' +
+            '</div>';
+
+        applyDanmuFilter();
+        renderDanmuStats(data, elapsed, title, durationSeconds, filterCounts);
+        renderDanmuHeatmap(data.comments, durationSeconds);
+        renderDanmuList();
+
+        setTimeout(() => resultArea.scrollIntoView({ behavior: 'smooth', block: 'start' }), 10);
+    } catch (e) {
+        if (!isCurrentDanmuRequest(requestId)) return;
+        const commentUrl = '/api/v2/comment/' + episodeId + '?format=json&duration=true';
+        finishDanmuCallFailure(requestTrace, startTime, {
+            name: '\u5F39\u5E55',
+            method: 'GET',
+            url: commentUrl,
+            params: 'episodeId: ' + episodeId + '\uFF0Cformat=json\uFF0Cduration=true'
+        }, e);
+        customAlert('\u83B7\u53D6\u5F39\u5E55\u5931\u8D25: ' + e.message);
+        addLog('\u83B7\u53D6\u5F39\u5E55\u5931\u8D25: ' + e.message, 'error');
+        const failureSource = source === 'manual' ? 'manual-episode' : source;
+        resultArea.innerHTML = renderDanmuCallFailure(requestTrace, '\u83B7\u53D6\u5F39\u5E55\u5931\u8D25', e.message, failureSource);
+        resultArea.style.display = 'block';
+    }
+}
+
+// =====================
+// \u5BFC\u51FA\u5F39\u5E55\uFF08\u76F4\u63A5\u8BF7\u6C42\u540E\u7AEF\u83B7\u53D6\u683C\u5F0F\u5316\u6570\u636E\uFF09
+// =====================
+function escapeDanmuXml(value, attribute) {
+    let text = String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    if (attribute) text = text.replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    return text;
+}
+
+function downloadDanmuBlob(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+function exportLoadedCollection(format, safeTitle) {
+    if (format === 'json') {
+        const payload = {
+            errorCode: 0,
+            success: true,
+            errorMessage: '',
+            count: danmuTestState.allComments.length,
+            comments: danmuTestState.allComments,
+            videoDuration: 

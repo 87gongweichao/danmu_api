@@ -1,0 +1,660 @@
+igation = document.getElementById('env-categories');
+    if (!navigation) return;
+
+    navigation.innerHTML = previewCategoryOrder.map(category => {
+        const isActive = !envSearchQuery && currentCategory === category;
+        return renderCategoryNavButton(category, (envVariables[category] || []).length, isActive, "switchCategory('" + category + "')");
+    }).join('');
+}
+
+function envItemMatchesSearch(item, category, normalizedQuery) {
+    const value = item.value === null || item.value === undefined ? '' : String(item.value);
+    const themeLabel = item.key === 'UI_THEME' ? UI_THEMES[value.toLowerCase()] || '' : '';
+    return [
+        item.key,
+        value,
+        item.description,
+        previewCategoryMeta[category].label,
+        themeLabel
+    ].join(' ').toLocaleLowerCase().includes(normalizedQuery);
+}
+
+function renderEnvItem(item, category, originalIndex) {
+    const typeLabel = getEnvTypeLabel(item.type);
+    const badgeClass = item.type === 'multi-select' ? 'multi' : '';
+
+    return \`
+        <div class="env-item">
+            <div class="env-info">
+                <strong>\${escapeHtml(item.key)}<span class="value-type-badge \${badgeClass}">\${typeLabel}</span></strong>
+                <div class="text-dark-gray">\${escapeHtml(item.value)}</div>
+                <div class="text-gray font-size-12 margin-top-3">\${escapeHtml(item.description || '\u65E0\u63CF\u8FF0')}</div>
+            </div>
+            <div class="env-actions">
+                <button class="btn btn-primary" onclick="editEnv('\${category}', \${originalIndex}, this)">\u7F16\u8F91</button>
+                <button class="btn btn-danger" onclick="deleteEnv('\${category}', \${originalIndex}, this)">\u5220\u9664</button>
+            </div>
+        </div>
+    \`;
+}
+
+function handleEnvSearch(event) {
+    envSearchQuery = event.target.value.trim();
+    const clearButton = document.getElementById('env-search-clear');
+    if (clearButton) clearButton.hidden = !envSearchQuery;
+    renderEnvList();
+}
+
+function clearEnvSearch(shouldRender = true) {
+    envSearchQuery = '';
+    const input = document.getElementById('env-search-input');
+    const clearButton = document.getElementById('env-search-clear');
+    if (input) input.value = '';
+    if (clearButton) clearButton.hidden = true;
+    if (shouldRender) {
+        renderEnvList();
+        if (input) input.focus();
+    }
+}
+
+// \u6E32\u67D3\u73AF\u5883\u53D8\u91CF\u5217\u8868
+function renderEnvList() {
+    const list = document.getElementById('env-list');
+    const status = document.getElementById('env-search-status');
+    const themeSettings = document.getElementById('theme-settings');
+    if (!list) return;
+
+    renderEnvNavigation();
+
+    if (!envSearchQuery) {
+        const categoryItems = envVariables[currentCategory] || [];
+        const items = categoryItems
+            .map((item, originalIndex) => ({ item, originalIndex }))
+            .filter(({ item }) => item.key !== 'UI_THEME');
+
+        if (themeSettings) themeSettings.hidden = currentCategory !== 'system';
+        if (status) status.textContent = previewCategoryMeta[currentCategory].label + ' \xB7 ' + categoryItems.length + ' \u9879';
+        list.innerHTML = items.length
+            ? items.map(({ item, originalIndex }) => renderEnvItem(item, currentCategory, originalIndex)).join('')
+            : '<p class="text-gray padding-20 text-center">\u6682\u65E0\u914D\u7F6E\u9879</p>';
+        return;
+    }
+
+    const normalizedQuery = envSearchQuery.toLocaleLowerCase();
+    let total = 0;
+    let themeMatched = false;
+    let html = '';
+
+    previewCategoryOrder.forEach(category => {
+        const matches = (envVariables[category] || [])
+            .map((item, originalIndex) => ({ item, originalIndex }))
+            .filter(({ item }) => envItemMatchesSearch(item, category, normalizedQuery));
+
+        const regularMatches = matches.filter(({ item }) => item.key !== 'UI_THEME');
+        themeMatched = themeMatched || matches.some(({ item }) => item.key === 'UI_THEME');
+        total += matches.length;
+
+        if (!regularMatches.length) return;
+        html += \`
+            <section class="preview-group env-search-group">
+                <div class="preview-group-heading">
+                    \${renderCategoryHeading(category)}
+                    <span>\${regularMatches.length} \u9879</span>
+                </div>
+                <div>
+                    \${regularMatches.map(({ item, originalIndex }) => renderEnvItem(item, category, originalIndex)).join('')}
+                </div>
+            </section>
+        \`;
+    });
+
+    if (themeSettings) themeSettings.hidden = !themeMatched;
+    if (status) status.textContent = '\u641C\u7D22\u7ED3\u679C \xB7 ' + total + ' \u9879';
+    list.innerHTML = html || (themeMatched ? '' : '<div class="preview-empty"><strong>\u672A\u627E\u5230\u5339\u914D\u914D\u7F6E</strong><span>\u8BF7\u5C1D\u8BD5\u5176\u4ED6\u5173\u952E\u8BCD</span></div>');
+}
+
+// \u624B\u52A8\u66F4\u65B0\u8FDC\u7A0B\u5267\u540D\u6620\u5C04\u8868
+async function refreshRemoteMapping(button) {
+    if (!button || button.disabled) return;
+    const status = button.parentElement && button.parentElement.querySelector('.remote-refresh-status');
+    const setStatus = (text, isError = false) => {
+        if (status) {
+            status.textContent = text;
+            status.className = 'remote-refresh-status font-size-12 ' + (isError ? 'text-red' : 'text-gray');
+        }
+    };
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = '\u66F4\u65B0\u4E2D...';
+    setStatus('\u6B63\u5728\u8FDE\u63A5\u8FDC\u7A0B\u8868\u2026');
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        let response;
+        try {
+            response = await fetch(buildApiUrl('/api/title-mapping/refresh', true), { method: 'POST', signal: controller.signal });
+        } finally {
+            clearTimeout(timeoutId);
+        }
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.errorMessage || '\u8FDC\u7A0B\u6620\u5C04\u8868\u66F4\u65B0\u5931\u8D25');
+        }
+        button.textContent = '\u66F4\u65B0\u6210\u529F';
+        setStatus('\u6210\u529F\u66F4\u65B0' + (result.count || 0) + '\u6761\u89C4\u5219');
+        setTimeout(() => { button.textContent = originalText; button.disabled = false; }, 1500);
+    } catch (error) {
+        button.textContent = originalText;
+        button.disabled = false;
+        setStatus(error.message || '\u5931\u8D25', true);
+    }
+}
+
+// \u7F16\u8F91\u73AF\u5883\u53D8\u91CF
+function editEnv(category, index, editButton) {
+    const item = (envVariables[category] || [])[index];
+    if (!item || !editButton) return;
+    
+    // \u8BBE\u7F6E\u6309\u94AE\u4E3A\u52A0\u8F7D\u72B6\u6001
+    const originalText = editButton.innerHTML;
+    editButton.innerHTML = '<span class="loading-spinner-small"></span>';
+    editButton.disabled = true;
+    
+    editingKey = index;
+    editingCategory = category;
+    editingKeyName = item.key;
+    editingType = item.type || 'text';
+
+    document.getElementById('modal-title').textContent = '\u7F16\u8F91\u914D\u7F6E\u9879';
+    document.getElementById('env-category-display').textContent =
+        (previewCategoryMeta[category] && previewCategoryMeta[category].label) || category;
+    document.getElementById('env-key-display').textContent = item.key;
+    document.getElementById('value-type-display').textContent = getEnvTypeLabel(item.type || 'text');
+    document.getElementById('env-description-display').textContent = item.description || '';
+
+    // \u6E32\u67D3\u5BF9\u5E94\u7684\u503C\u8F93\u5165\u63A7\u4EF6
+    renderValueInput(item);
+
+    document.getElementById('env-modal').classList.add('active');
+    lockPageScroll();
+    
+    // \u6062\u590D\u6309\u94AE\u72B6\u6001\uFF08\u5728\u5B9E\u9645\u573A\u666F\u4E2D\uFF0C\u8FD9\u4F1A\u5728\u7F16\u8F91\u5B8C\u6210\u540E\u53D1\u751F\uFF0C\u6BD4\u5982\u5728\u4FDD\u5B58\u540E\u6216\u53D6\u6D88\u540E\uFF09
+    // \u4E3A\u4E86\u6F14\u793A\uFF0C\u8FD9\u91CC\u7ACB\u5373\u6062\u590D\u6309\u94AE\u72B6\u6001\uFF0C\u5B9E\u9645\u4F7F\u7528\u4E2D\u5E94\u8BE5\u5728\u9002\u5F53\u7684\u5730\u65B9\u6062\u590D\u6309\u94AE\u72B6\u6001
+    editButton.innerHTML = originalText;
+    editButton.disabled = false;
+}
+
+// \u5220\u9664\u73AF\u5883\u53D8\u91CF
+function deleteEnv(category, index, deleteButton) {
+    customConfirm('\u786E\u5B9A\u8981\u5220\u9664\u8FD9\u4E2A\u914D\u7F6E\u9879\u5417?', '\u5220\u9664\u786E\u8BA4').then(confirmed => {
+        if (confirmed) {
+            const item = (envVariables[category] || [])[index];
+            if (!item || !deleteButton) return;
+            const key = item.key;
+
+            // \u8BBE\u7F6E\u6309\u94AE\u4E3A\u52A0\u8F7D\u72B6\u6001
+            const originalText = deleteButton.innerHTML;
+            deleteButton.innerHTML = '<span class="loading-spinner-small"></span>';
+            deleteButton.disabled = true;
+
+            // \u8C03\u7528API\u5220\u9664\u73AF\u5883\u53D8\u91CF
+            fetch(buildApiUrl('/api/env/del', true), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ key })
+            })
+            .then(async response => ({ status: response.status, result: await response.json() }))
+            .then(({ status, result }) => {
+                if (isAdminAuthError(status, result)) {
+                    addLog(\`\u5220\u9664\u914D\u7F6E\u9879\u5931\u8D25: \${result.errorMessage || '\u9700\u8981\u6709\u6548\u7684 ADMIN_TOKEN'}\`, 'error');
+                    alertAdminTokenRequired();
+                    return;
+                }
+                if (result.success) {
+                    // \u4ECE\u672C\u5730\u6570\u636E\u4E2D\u5220\u9664
+                    envVariables[category].splice(index, 1);
+                    renderEnvList();
+                    renderPreview();
+                    addLog(\`\u5220\u9664\u914D\u7F6E\u9879: \${key}\`, 'warn');
+                } else {
+                    addLog(\`\u5220\u9664\u914D\u7F6E\u9879\u5931\u8D25: \${result.message}\`, 'error');
+                    addLog(\`\u274C \u5220\u9664\u914D\u7F6E\u9879\u5931\u8D25: \${result.message}\`, 'error');
+                }
+            })
+            .catch(error => {
+                addLog(\`\u5220\u9664\u914D\u7F6E\u9879\u5931\u8D25: \${error.message}\`, 'error');
+                addLog(\`\u274C \u5220\u9664\u914D\u7F6E\u9879\u5931\u8D25: \${error.message}\`, 'error');
+            })
+            .finally(() => {
+                // \u6062\u590D\u6309\u94AE\u72B6\u6001
+                deleteButton.innerHTML = originalText;
+                deleteButton.disabled = false;
+            });
+        }
+    });
+}
+
+// \u8868\u5355\u63D0\u4EA4
+document.getElementById('env-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+
+    const category = editingCategory || 'api';
+    const key = editingKeyName;
+    const description = (document.getElementById('env-description-display').textContent || '').trim();
+    const type = editingType;
+    const targetCategory = editingCategory || category;
+    const existingItem = editingKey !== null && envVariables[targetCategory]
+        ? envVariables[targetCategory][editingKey]
+        : null;
+
+    // \u6839\u636E\u7C7B\u578B\u83B7\u53D6\u503C
+    let value, itemData;
+
+    if (type === 'boolean') {
+        value = document.getElementById('bool-value').checked ? 'true' : 'false';
+        itemData = { key, value, description, type };
+    } else if (type === 'number') {
+        value = document.getElementById('num-value').textContent;
+        const min = parseInt(document.getElementById('num-slider').min);
+        const max = parseInt(document.getElementById('num-slider').max);
+        itemData = { key, value, description, type, min, max };
+    } else if (type === 'select') {
+        const selected = document.querySelector('.tag-option.selected');
+        value = selected ? selected.dataset.value : '';
+        const options = Array.from(document.querySelectorAll('.tag-option')).map(el => el.dataset.value);
+        itemData = { key, value, description, type, options };
+    } else if (type === 'multi-select') {
+        // \u5982\u679C\u5F00\u542F\u4E86\u5408\u5E76\u6A21\u5F0F\uFF0C\u4E14\u6682\u5B58\u533A\u8FD8\u6709\u5185\u5BB9\uFF0C\u81EA\u52A8\u5C06\u5176\u89C6\u4E3A\u786E\u8BA4\u6DFB\u52A0
+        if (isMergeMode && stagingTags && stagingTags.length > 0) {
+            confirmMergeGroup();
+        }
+
+        const selectedTags = [...new Set(
+            getSelectedTagElements().map(el => el.dataset.value).filter(Boolean)
+        )];
+        value = selectedTags.join(',');
+        const options = Array.from(document.querySelectorAll('.available-tag')).map(el => el.dataset.value);
+        itemData = { key, value, description, type, options };
+    } else if (type === 'map') {
+        // \u83B7\u53D6\u6620\u5C04\u8868\u503C
+        parseBulkMapItems(true);
+        syncBulkMapValue();
+        value = document.getElementById('map-bulk-value').value;
+        itemData = { key, value, description, type };
+    } else {
+        value = document.getElementById('text-value').value.trim();
+        itemData = { key, value, description, type };
+    }
+
+    // \u63A9\u7801\u503C\uFF08\u9884\u89C8\u661F\u53F7\uFF09\u8868\u793A\u51ED\u636E\u672A\u6539\u52A8\uFF0C\u8DF3\u8FC7\u5199\u5165\u4EE5\u514D\u7528\u661F\u53F7\u8986\u76D6\u670D\u52A1\u7AEF\u5DF2\u5B58\u771F\u5B9E\u503C
+    const isMasked = /^[*]+$/.test(value);
+
+    // \u8C03\u7528API\u66F4\u65B0\u73AF\u5883\u53D8\u91CF - \u5148\u5C1D\u8BD5set\u63A5\u53E3\uFF0C\u5931\u8D25\u5219\u8C03\u7528add\u63A5\u53E3
+    try {
+        if (isMasked) {
+            // \u51ED\u636E\u503C\u672A\u53D8\u66F4\uFF0C\u4FDD\u7559\u670D\u52A1\u7AEF\u5DF2\u5B58\u503C\uFF0C\u4EC5\u5173\u95ED\u7F16\u8F91\u6846
+            addLog(\`\u914D\u7F6E\u9879 \${key} \u672A\u53D8\u66F4\uFF0C\u5DF2\u4FDD\u7559\u539F\u503C\`, 'info');
+            closeModal();
+            return;
+        }
+        // \u9996\u5148\u5C1D\u8BD5\u4F7F\u7528set\u63A5\u53E3\u66F4\u65B0
+        let response = await fetch(buildApiUrl('/api/env/set', true), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ key, value })
+        });
+
+        let result = await response.json();
+
+        // \u7CFB\u7EDF\u7BA1\u7406\u63A5\u53E3\u9700\u8981 ADMIN_TOKEN\uFF0C\u9274\u6743\u5931\u8D25\u65F6\u4E0D\u518D\u56DE\u843D add \u63A5\u53E3
+        if (isAdminAuthError(response.status, result)) {
+            addLog(\`\u64CD\u4F5C\u5931\u8D25: \${result.errorMessage || '\u9700\u8981\u6709\u6548\u7684 ADMIN_TOKEN'}\`, 'error');
+            alertAdminTokenRequired();
+            return;
+        }
+
+        if (!result.success) {
+            // \u5982\u679Cset\u63A5\u53E3\u5931\u8D25\uFF0C\u5C1D\u8BD5\u4F7F\u7528add\u63A5\u53E3
+            response = await fetch(buildApiUrl('/api/env/add', true), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ key, value })
+            });
+
+            result = await response.json();
+
+            if (isAdminAuthError(response.status, result)) {
+                addLog(\`\u64CD\u4F5C\u5931\u8D25: \${result.errorMessage || '\u9700\u8981\u6709\u6548\u7684 ADMIN_TOKEN'}\`, 'error');
+                alertAdminTokenRequired();
+                return;
+            }
+        }
+
+        if (result.success) {
+            // \u66F4\u65B0\u672C\u5730\u6570\u636E
+            if (!envVariables[category]) {
+                envVariables[category] = [];
+            }
+
+            if (editingKey !== null) {
+                envVariables[targetCategory][editingKey] = {
+                    ...(existingItem || {}),
+                    ...itemData
+                };
+                addLog(\`\u66F4\u65B0\u914D\u7F6E\u9879: \${key} = \${value}\`, 'success');
+            } else {
+                envVariables[category].push(itemData);
+                addLog(\`\u6DFB\u52A0\u914D\u7F6E\u9879: \${key} = \${value}\`, 'success');
+            }
+
+            if (editingKey === null && category !== currentCategory) {
+                currentCategory = category;
+                clearEnvSearch(false);
+            }
+
+            renderEnvList();
+            renderPreview();
+            closeModal();
+        } else {
+            addLog(\`\u64CD\u4F5C\u5931\u8D25: \${result.message}\`, 'error');
+            addLog(\`\u274C \u64CD\u4F5C\u5931\u8D25: \${result.message}\`, 'error');
+            customAlert(result.message + '\uFF0C\u8BF7\u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u76F8\u5173\u73AF\u5883\u53D8\u91CF\u914D\u7F6E\u662F\u5426\u6B63\u786E');
+        }
+    } catch (error) {
+        addLog(\`\u66F4\u65B0\u73AF\u5883\u53D8\u91CF\u5931\u8D25: \${error.message}\`, 'error');
+        addLog(\`\u274C \u66F4\u65B0\u73AF\u5883\u53D8\u91CF\u5931\u8D25: \${error.message}\`, 'error');
+        customAlert(error.message + '\uFF0C\u8BF7\u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u76F8\u5173\u73AF\u5883\u53D8\u91CF\u914D\u7F6E\u662F\u5426\u6B63\u786E');
+    }
+});
+
+function parseBulkMapItems(silent = false) {
+    const input = document.getElementById('map-bulk-value');
+    const container = document.getElementById('map-container');
+    if (!input || !container) return false;
+    const latest = new Map(); const invalid = [];
+    String(input.value || '').split(/[;\\r\\n]+/).forEach((raw, index) => {
+        const text = raw.trim(); if (!text) return;
+        const pos = text.indexOf('->');
+        if (pos < 1 || !text.slice(pos + 2).trim()) { invalid.push(index + 1); return; }
+        latest.set(text.slice(0, pos).trim(), text.slice(pos + 2).trim());
+    });
+    container.querySelectorAll('.map-item').forEach(item => item.remove());
+    for (const [left, right] of latest) {
+        addMapItem(left, right);
+    }
+    if (invalid.length && !silent) addLog('Invalid mapping entries ignored: ' + invalid.join(', '), 'warning');
+    return invalid.length === 0;
+}
+
+// \u6DFB\u52A0\u6620\u5C04\u9879
+function addMapItem(left = '', right = '') {
+    const container = document.getElementById('map-container');
+    const template = document.querySelector('.map-item-template');
+    const newItem = template.cloneNode(true);
+    newItem.style.display = 'flex';
+    newItem.classList.remove('map-item-template');
+    newItem.classList.add('map-item');
+    newItem.querySelector('.map-input-left').value = left;
+    const target = newItem.querySelector('.map-input-right');
+    if (target.options && right && !Array.from(target.options).some(option => option.value === right)) {
+        target.add(new Option(right, right));
+    }
+    target.value = right;
+    container.insertBefore(newItem, template);
+}
+
+// \u5220\u9664\u6620\u5C04\u9879
+function removeMapItem(button) {
+    const item = button.closest('.map-item');
+    if (item) {
+        item.remove();
+        syncBulkMapValue();
+    }
+}
+
+function syncBulkMapValue() {
+    const input = document.getElementById('map-bulk-value');
+    if (!input) return;
+    input.value = Array.from(document.querySelectorAll('#map-container .map-item')).map(item => {
+        const l = item.querySelector('.map-input-left')?.value.trim();
+        const r = item.querySelector('.map-input-right')?.value.trim();
+        return l && r ? l + '->' + r : '';
+    }).filter(Boolean).join(';');
+}
+
+/* ========================================
+   Bilibili Cookie \u626B\u7801\u767B\u5F55\u529F\u80FD
+   ======================================== */
+let biliQRCheckInterval = null;
+let biliBiliQRKey = null;
+
+async function startBilibiliQRLogin() {
+    // \u521B\u5EFA\u626B\u7801\u767B\u5F55\u6A21\u6001\u6846
+    if (!document.getElementById('bili-qr-modal')) {
+        const modalHTML = \`
+            <div class="modal" id="bili-qr-modal">
+                <div class="modal-content" style="max-width: 400px;">
+                    <div class="modal-header">
+                        <h3 class="ui-icon-label">\${uiIcon('qr-code')} \u626B\u7801\u767B\u5F55 Bilibili</h3>
+                        <button class="close-btn" onclick="closeBiliQRModal()">\xD7</button>
+                    </div>
+                    <div class="modal-body" style="text-align: center;">
+                        <div id="bili-qr-container">
+                            <div class="loading-spinner" id="bili-qr-loading"></div>
+                            <p id="bili-qr-status">\u6B63\u5728\u751F\u6210\u4E8C\u7EF4\u7801...</p>
+                            <div id="bili-qr-code" style="display: none;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        \`;
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+    }
+    
+    const modal = document.getElementById('bili-qr-modal');
+    const qrCode = document.getElementById('bili-qr-code');
+    const qrLoading = document.getElementById('bili-qr-loading');
+    const qrStatus = document.getElementById('bili-qr-status');
+    
+    modal.classList.add('active');
+    qrCode.style.display = 'none';
+    qrCode.innerHTML = '';
+    qrLoading.style.display = 'block';
+    qrStatus.textContent = '\u6B63\u5728\u751F\u6210\u4E8C\u7EF4\u7801...';
+    
+    if (biliQRCheckInterval) {
+        clearInterval(biliQRCheckInterval);
+    }
+    
+    try {
+        const response = await fetch(buildApiUrl('/api/cookie/qr/generate', true), {
+            method: 'POST'
+        });
+        
+        const result = await response.json();
+        
+        if (result.success && result.data) {
+            biliBiliQRKey = result.data.qrcode_key;
+            const qrUrl = result.data.url;
+            
+            qrCode.innerHTML = '<img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(qrUrl) + '" alt="\u4E8C\u7EF4\u7801">';
+            qrCode.style.display = 'block';
+            qrLoading.style.display = 'none';
+            qrStatus.textContent = '\u8BF7\u4F7F\u7528 Bilibili APP \u626B\u63CF';
+            
+            startBiliQRCheck();
+        } else {
+            throw new Error(result.message || '\u751F\u6210\u4E8C\u7EF4\u7801\u5931\u8D25');
+        }
+    } catch (error) {
+        qrLoading.style.display = 'none';
+        uiSetStatus(qrStatus, 'x-circle', error.message);
+    }
+}
+
+function startBiliQRCheck() {
+    if (!biliBiliQRKey) return;
+    
+    const qrStatus = document.getElementById('bili-qr-status');
+    
+    biliQRCheckInterval = setInterval(async () => {
+        try {
+            const response = await fetch(buildApiUrl('/api/cookie/qr/check', true), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ qrcode_key: biliBiliQRKey })
+            });
+            
+            const result = await response.json();
+            
+            if (result.success && result.data) {
+                const code = result.data.code;
+                
+                switch (code) {
+                    case 86101:
+                        uiSetStatus(qrStatus, 'clock', '\u7B49\u5F85\u626B\u7801...');
+                        break;
+                    case 86090:
+                        uiSetStatus(qrStatus, 'qr-code', '\u5DF2\u626B\u7801\uFF0C\u8BF7\u786E\u8BA4');
+                        break;
+                    case 86038:
+                        uiSetStatus(qrStatus, 'x-circle', '\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F');
+                        clearInterval(biliQRCheckInterval);
+                        break;
+                    case 0:
+                        uiSetStatus(qrStatus, 'check-circle', '\u767B\u5F55\u6210\u529F\uFF01');
+                        clearInterval(biliQRCheckInterval);
+                        
+                        if (result.data.cookie) {
+                            fillBilibiliCookie(result.data.cookie);
+                        }
+                        
+                        setTimeout(() => {
+                            closeBiliQRModal();
+                        }, 1000);
+                        break;
+                }
+            }
+        } catch (error) {
+            console.error('\u68C0\u67E5\u626B\u7801\u72B6\u6001\u5931\u8D25:', error);
+        }
+    }, 2000);
+}
+
+function fillBilibiliCookie(cookie) {
+    const textInput = document.getElementById('text-value');
+    if (textInput) {
+        textInput.value = cookie;
+        textInput.dispatchEvent(new Event('input', { bubbles: true }));
+        
+        textInput.style.borderColor = 'var(--success-color, #28a745)';
+        setTimeout(() => {
+            textInput.style.borderColor = '';
+            // \u586B\u5165\u540E\u89E6\u53D1\u68C0\u6D4B\u4E00\u6B21\uFF08\u4F1A\u63D0\u793A\u7528\u6237\u4FDD\u5B58\uFF09
+            autoCheckBilibiliCookieStatus();
+        }, 2000);
+    }
+}
+
+function closeBiliQRModal() {
+    const modal = document.getElementById('bili-qr-modal');
+    if (modal) {
+        modal.classList.remove('active');
+    }
+    
+    if (biliQRCheckInterval) {
+        clearInterval(biliQRCheckInterval);
+    }
+}
+
+async function autoCheckBilibiliCookieStatus() {
+    const textInput = document.getElementById('text-value');
+    const statusEl = document.getElementById('bili-cookie-status');
+    
+    if (!textInput || !statusEl) return;
+    
+    const cookie = textInput.value.trim();
+    
+    // \u5982\u679C\u8F93\u5165\u6846\u4E3A\u7A7A,\u63D0\u793A\u672A\u914D\u7F6E
+    if (!cookie) {
+        statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('alert-triangle')}</span><span class="bili-status-text">\u672A\u914D\u7F6E</span>\`;
+        return;
+    }
+    
+    statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('search')}</span><span class="bili-status-text">\u68C0\u6D4B\u4E2D...</span>\`;
+
+    // \u8131\u654F\u540E\u7684 *...* \u65E0\u6CD5\u76F4\u63A5\u6821\u9A8C\uFF0C\u540E\u7AEF\u4F1A\u81EA\u52A8\u6539\u4E3A\u6821\u9A8C\u201C\u5DF2\u4FDD\u5B58\u201D\u7684 Cookie
+    const isMasked = /^[*]+$/.test(cookie);
+    const payload = isMasked ? {} : { cookie };
+
+    try {
+        const response = await fetch(buildApiUrl('/api/cookie/verify', true), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json();
+
+        if (result && result.success && result.data) {
+            if (result.data.isValid) {
+                const uname = result.data.uname || '\u5DF2\u767B\u5F55';
+                const expiresAt = result.data.expiresAt;
+                const now = Math.floor(Date.now() / 1000);
+
+                let leftText = '';
+                if (typeof expiresAt === 'number' && expiresAt > now) {
+                    const daysLeft = Math.ceil((expiresAt - now) / (24 * 60 * 60));
+                    leftText = \` (\u5269\u4F59 \${daysLeft} \u5929)\`;
+                }
+
+                // \u7528\u6237\u624B\u52A8\u8F93\u5165/\u626B\u7801\u586B\u5165\u7684 Cookie \u2192 \u63D0\u793A\u4FDD\u5B58
+                if (!isMasked) {
+                    statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('check-circle')}</span><span class="bili-status-text">\${uname}\${leftText} \xB7 \u8BF7\u70B9\u51FB\u4FDD\u5B58\u6309\u94AE\uFF08Vercel\u7B49\u5E73\u53F0\u9700\u91CD\u65B0\u90E8\u7F72\u540E\u751F\u6548\uFF09</span>\`;
+                } else {
+                    // \u8131\u654F\u663E\u793A\u65F6\u53EA\u5C55\u793A\u5F53\u524D\u5DF2\u4FDD\u5B58 Cookie \u7684\u72B6\u6001
+                    statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('check-circle')}</span><span class="bili-status-text">\${uname}\${leftText}</span>\`;
+                }
+            } else {
+                const err = result.data.error || 'Cookie\u65E0\u6548\u6216\u5DF2\u5931\u6548';
+                statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('x-circle')}</span><span class="bili-status-text">\${err}\uFF0C\u8BF7\u91CD\u65B0\u626B\u7801\u767B\u5F55\u5E76\u4FDD\u5B58</span>\`;
+            }
+        } else {
+            statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('alert-triangle')}</span><span class="bili-status-text">\u68C0\u6D4B\u5931\u8D25</span>\`;
+        }
+    } catch (error) {
+        statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('alert-triangle')}</span><span class="bili-status-text">\u68C0\u6D4B\u5931\u8D25</span>\`;
+    }
+}
+// \u663E\u793A Bilibili Cookie \u4FDD\u5B58\u63D0\u793A
+function showBilibiliCookieSaveHint(text) {
+    const statusEl = document.getElementById('bili-cookie-status');
+    if (!statusEl) return;
+
+    const msg = text || '\u8BF7\u70B9\u51FB\u4FDD\u5B58\u6309\u94AE,Vercel\u7B49\u5E73\u53F0\u9700\u91CD\u65B0\u90E8\u7F72\u540E\u751F\u6548';
+    statusEl.innerHTML = \`<span class="bili-status-icon">\${uiIcon('save')}</span><span class="bili-status-text">\${msg}</span>\`;
+}
+
+/* ========================================
+   \u8FDE\u901A\u6027\u6D4B\u8BD5\u53D6\u503C
+   ======================================== */
+
+// \u8BFB\u53D6\u914D\u7F6E\u5217\u8868\u4E2D\u67D0\u9879\u7684\u5F53\u524D\u503C\uFF0C\u4F9B\u8FDE\u901A\u6027\u6D4B\u8BD5\u968F\u8BF7\u6C42\u63D0\u4EA4\uFF1B\u63A9\u7801\uFF08\u5F53\u524D\u8BBF\u95EE\u65E0\u6743\u9650\u8BFB\u53D6\u660E\u6587\uFF09\u8FD4\u56DE\u7A7A\u4E32\uFF0C\u7531\u670D\u52A1\u7AEF\u56DE\u9000\u5230\u5DF2\u4FDD\u5B58\u914D\u7F6E
+function readLocalEnvValue(key) {
+    for (const items of Object.values(envVariables)) {
+        const item = items.find(entry => entry.key === key);
+        if (item && typeof item.value === 'string') {
+            const value = item.value.trim();
+            return /^[*]+$/.test(value) ? '' : value;
+        }
+    }
+    return '';
+}
+
+/* ====================

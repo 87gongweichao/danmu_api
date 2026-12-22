@@ -1,0 +1,591 @@
+            <label>\u53D8\u91CF\u503C</label>
+                <textarea id="text-value" placeholder="\u683C\u5F0F\uFF1A\u5267\u540D:\u79D2 \u6216 \u5267\u540D/S01:\u79D2 \u6216 \u5267\u540D@\u6765\u6E90:\u79D2 \u6216 \u5267\u540D/S01/E01@\u6765\u6E90%:\u79D2" rows="\${rows}" class="text-monospace">\${escapeHtml(value || '')}</textarea>
+                <div style="margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                    <button type="button" class="btn btn-primary btn-sm" id="offset-rule-toggle" onclick="toggleOffsetRulePanel()">
+                        \${uiIcon('plus')} \u6DFB\u52A0\u89C4\u5219
+                    </button>
+                    \${renderRecentDataButton()}
+                </div>
+                \${renderRecentDataPanel('\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u53EF\u5FEB\u6377\u586B\u5165\u89C4\u5219\u8868\u5355\uFF1A')}
+                <div id="offset-rule-panel" class="offset-rule-panel">
+                    <div class="form-help" style="margin: 0 0 8px 0;">\u5B63\u548C\u96C6\u4E0D\u586B\u5219\u5BF9\u6240\u6709\u5B63/\u96C6\u751F\u6548</div>
+                    <div class="offset-form-row">
+                        <div style="flex: 2; min-width: 100px;">
+                            <label class="offset-label">\u5267\u540D *</label>
+                            <input type="text" id="offset-anime" class="offset-input" placeholder="\u4F8B\u5982: overlord">
+                        </div>
+                        <div style="width: 65px;">
+                            <label class="offset-label">\u5B63</label>
+                            <input type="number" id="offset-season" class="offset-input" placeholder="" min="1" max="99">
+                        </div>
+                        <div style="width: 65px;">
+                            <label class="offset-label">\u96C6</label>
+                            <input type="number" id="offset-episode" class="offset-input" placeholder="" min="1" max="999">
+                        </div>
+                        <div style="width: 85px;">
+                            <label class="offset-label">\u504F\u79FB\u79D2 *</label>
+                            <input type="number" id="offset-seconds" class="offset-input" placeholder="90">
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 10px; display: flex; align-items: center; width: 100%;">
+                        <label class="offset-label" style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0;">
+                            \u542F\u7528\u767E\u5206\u6BD4\u6A21\u5F0F\uFF08\u6309\u89C6\u9891\u65F6\u957F\u7F29\u653E\u5168\u90E8\u5F39\u5E55\u65F6\u95F4\uFF09
+                            <input type="checkbox" id="offset-use-percent" class="app-checkbox">
+                        </label>
+                    </div>
+                    \${offsetSources.length > 0 ? \`
+                    <div style="margin-bottom: 10px;">
+                        <label class="offset-label">\u6765\u6E90 (\u53EF\u9009\uFF0C\u4E0D\u9009\u5219\u5BF9\u6240\u6709\u6765\u6E90\u751F\u6548)</label>
+                        <div id="offset-sources" class="offset-sources">
+                            \${offsetSources.map(src => \`
+                                <div class="offset-source-tag" data-value="\${src}" onclick="toggleOffsetSource(this)">
+                                    \${src}
+                                </div>
+                            \`).join('')}
+                        </div>
+                    </div>
+                    \` : ''}
+                    <div class="offset-actions">
+                        <button type="button" class="btn btn-sm" onclick="toggleOffsetRulePanel()">\u53D6\u6D88</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="appendOffsetRule()">\u786E\u8BA4\u6DFB\u52A0</button>
+                    </div>
+                </div>
+            \`;
+        } else if (isAiApiKey) {
+            // AI API Key \u4E13\u7528\u7F16\u8F91\u754C\u9762
+            container.innerHTML = \`
+                <div class="ai-apikey-editor">
+                    <label>API Key \u503C</label>
+                    <textarea class="form-group" id="text-value" placeholder="\u8BF7\u8F93\u5165 AI API Key" rows="3">\${escapeHtml(value || '')}</textarea>
+                    <div class="form-help">\u652F\u6301 OpenAI \u517C\u5BB9\u7684 API\uFF0C\u9700\u914D\u5408 AI_BASE_URL \u548C AI_MODEL \u914D\u7F6E\u4F7F\u7528</div>
+
+                    <div class="ai-apikey-status" id="ai-apikey-status">
+                        <span class="ai-status-icon">\${uiIcon('search')}</span>
+                        <span class="ai-status-text">\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u6D4B\u8BD5\u8FDE\u901A\u6027</span>
+                    </div>
+                    <div class="ai-apikey-actions" style="margin-bottom: 15px;">
+                        <button type="button" class="btn btn-primary btn-sm" id="ai-verify-btn" onclick="verifyAiConnection()">
+                            \${uiIcon('flask')} \u6D4B\u8BD5\u8FDE\u901A\u6027
+                        </button>
+                    </div>
+                </div>
+            \`;
+        } else if (isDandanplayPassword) {
+            // \u5F39\u5F39play\u5BC6\u7801\u4E13\u7528\u7F16\u8F91\u754C\u9762
+            container.innerHTML = \`
+                <div class="dandanplay-editor">
+                    <label>\u5F39\u5F39play\u5BC6\u7801</label>
+                    <textarea class="form-group" id="text-value" placeholder="\u8BF7\u8F93\u5165\u5F39\u5F39play\u5BC6\u7801" rows="3">\${escapeHtml(value || '')}</textarea>
+                    <div class="form-help">\u8D26\u53F7\u5728 DANDANPLAY_ACCOUNT \u4E2D\u914D\u7F6E\uFF0C\u4E24\u8005\u540C\u65F6\u586B\u5199\u540E dandan \u6E90\u7ECF NipaPlay \u4E2D\u8F6C\u5F39\u5F39play\u670D\u52A1\u7AEF\u83B7\u53D6\u5F39\u5E55</div>
+
+                    <div class="dandanplay-status" id="dandanplay-status">
+                        <span class="dandanplay-status-icon">\${uiIcon('search')}</span>
+                        <span class="dandanplay-status-text">\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u6D4B\u8BD5\u8FDE\u901A\u6027</span>
+                    </div>
+                    <div class="dandanplay-actions" style="margin-bottom: 15px;">
+                        <button type="button" class="btn btn-primary btn-sm" id="dandanplay-verify-btn" onclick="verifyDandanplayConnection()">
+                            \${uiIcon('flask')} \u6D4B\u8BD5\u8FDE\u901A\u6027
+                        </button>
+                    </div>
+                </div>
+            \`;
+        } else if (isBilibiliCookie) {
+            // Bilibili Cookie \u4E13\u7528\u7F16\u8F91\u754C\u9762
+            const rows = value && value.length > 50 ? Math.min(Math.max(Math.ceil(value.length / 50), 3), 8) : 3;
+            container.innerHTML = \`
+                <div class="bili-cookie-editor">
+                    <div class="bili-cookie-status" id="bili-cookie-status">
+                        <span class="bili-status-icon">\${uiIcon('search')}</span>
+                        <span class="bili-status-text">\u68C0\u6D4B\u4E2D...</span>
+                    </div>
+                    
+                    <div class="bili-cookie-actions">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="startBilibiliQRLogin()">
+                            \${uiIcon('qr-code')} \u626B\u7801\u767B\u5F55
+                        </button>
+                    </div>
+                    
+                    <label>Cookie \u503C</label>
+                    <textarea class="form-group" id="text-value" placeholder="SESSDATA=xxx; bili_jct=xxx; DedeUserID=xxx;" rows="\${rows}">\${escapeHtml(value || '')}</textarea>
+                    <div class="form-help">\u63A8\u8350\u4F7F\u7528\u626B\u7801\u767B\u5F55\u81EA\u52A8\u83B7\u53D6\uFF0C\u6216\u624B\u52A8\u7C98\u8D34\u5305\u542B SESSDATA \u548C bili_jct \u7684\u5B8C\u6574 Cookie</div>
+                </div>
+            \`;
+            
+            // \u81EA\u52A8\u68C0\u6D4B Cookie \u72B6\u6001 + \u76D1\u542C\u8F93\u5165\u53D8\u5316\uFF08\u9632\u6296\uFF09
+            setTimeout(() => {
+                autoCheckBilibiliCookieStatus();
+
+                const inputEl = document.getElementById('text-value');
+                if (inputEl) {
+                    let debounceTimer = null;
+                    inputEl.addEventListener('input', () => {
+                        if (debounceTimer) clearTimeout(debounceTimer);
+                        debounceTimer = setTimeout(() => {
+                            autoCheckBilibiliCookieStatus();
+                        }, 600);
+                    });
+                }
+            }, 120);
+        } else if (isCustomMergeRules) {
+            // CUSTOM_MERGE_RULES \u4E13\u7528\u7F16\u8F91\u754C\u9762
+            const rows = value && value.length > 50 ? Math.min(Math.max(Math.ceil(value.length / 50), 3), 10) : 3;
+            container.innerHTML = \`
+                <label>\u53D8\u91CF\u503C</label>
+                <textarea id="text-value" placeholder="\u683C\u5F0F\uFF1A\u526F\u6E90 -> \u4E3B\u6E90 | \u8DEF\u7531\u89C4\u5219 \u6216 \u526F\u6E90 \xD7 \u4E3B\u6E90" rows="\${rows}" class="text-monospace">\${escapeHtml(value || '')}</textarea>
+                <div style="margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                    <button type="button" class="btn btn-primary btn-sm" id="merge-rule-toggle" onclick="toggleMergeRulePanel()">
+                        \${uiIcon('plus')} \u6DFB\u52A0\u89C4\u5219
+                    </button>
+                    \${renderRecentDataButton()}
+                </div>
+                \${renderRecentDataPanel('\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u53EF\u5FEB\u6377\u586B\u5165\u89C4\u5219\u8868\u5355\uFF1A')}
+                <div id="merge-rule-panel" class="offset-rule-panel">
+                    <div class="offset-form-row">
+                        <div style="flex: 1; min-width: 120px;">
+                            <label class="offset-label">\u526F\u6E90\u5B9E\u4F53\uFF08\u526F\u6E90\u5267\u540D@\u6E90\uFF09</label>
+                            <input type="text" id="merge-sec-entity" class="offset-input" placeholder="\u4F8B: \u6211\u63A8\u7684\u5B69\u5B50/S01@bahamut" onfocus="setMergeFocus('sec')">
+                        </div>
+                        <div style="width: 80px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;">
+                            <label class="offset-label" style="text-align: center; display: block;">\u5173\u7CFB\uFF1A<span id="merge-action-hint" style="font-weight: normal; color: var(--theme-muted);">\u5408\u5E76</span></label>
+                            <select id="merge-action" class="offset-input" onchange="onMergeActionChange()" style="cursor: pointer; text-align: center; font-weight: bold; font-size: 15px;">
+                                <option value="->">-&gt;</option>
+                                <option value="\xD7">\xD7</option>
+                            </select>
+                        </div>
+                        <div style="flex: 1; min-width: 120px;">
+                            <label class="offset-label">\u4E3B\u6E90\u5B9E\u4F53\uFF08\u4E3B\u6E90\u5267\u540D@\u6E90\uFF09</label>
+                            <input type="text" id="merge-prim-entity" class="offset-input" placeholder="\u4F8B: \u6211\u63A8\u7684\u5B69\u5B50/S03@dandan" onfocus="setMergeFocus('prim')">
+                        </div>
+                    </div>
+                    <div class="offset-form-row" id="merge-route-row">
+                        <div style="flex: 1;">
+                            <label class="offset-label">\u96C6\u6570\u8DEF\u7531\u89C4\u5219 (\u9009\u586B\uFF0C\u53EF\u591A\u7EC4\u3002\u4F8B\u5982: E01>E01,E25~E35>E25~E35)</label>
+                            <input type="text" id="merge-route-rule" class="offset-input" placeholder="\u7559\u7A7A\u5219\u4EA4\u7531\u7CFB\u7EDF\u81EA\u52A8\u8BA1\u7B97\u504F\u79FB">
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 10px;">
+                        <label class="offset-label">\u5FEB\u901F\u8FFD\u52A0\u6765\u6E90\u81F3\u5F53\u524D\u805A\u7126\u7684\u8F93\u5165\u6846 (\u6CA1\u6709 @ \u5219\u8FFD\u52A0 @xxx\uFF0C\u5DF2\u5B58\u5728 @ \u5219\u8FFD\u52A0 &xxx \u5408\u5E76\u5199\u6CD5)</label>
+                        <div class="offset-sources">
+                            \${offsetSources.map(src => \`
+                                <div class="offset-source-tag" onclick="appendSourceToMerge('\${src}')">\${src}</div>
+                            \`).join('')}
+                        </div>
+                    </div>
+                    <div class="offset-actions">
+                        <button type="button" class="btn btn-sm" onclick="toggleMergeRulePanel()">\u53D6\u6D88</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="appendMergeRule()">\u786E\u8BA4\u6DFB\u52A0</button>
+                    </div>
+                </div>
+            \`;
+        } else if (isRemoteMappingUrl) {
+            container.innerHTML = \`
+                <label>\u53D8\u91CF\u503C</label>
+                <input type="url" id="text-value" placeholder="https://example.com/title-mapping.txt" value="\${escapeHtml(value || '')}">
+                <div class="form-help">\u4FEE\u6539\u5730\u5740\u540E\u8BF7\u5148\u4FDD\u5B58\u3002Serverless \u51B7\u542F\u52A8\u540E\u7684\u9996\u6B21\u6807\u9898\u5339\u914D\u4F1A\u540C\u6B65\u4E0B\u8F7D\u8FDC\u7AEF\u6620\u5C04\uFF0C\u6700\u957F\u7EA6\u7B49\u5F85 5 \u79D2\uFF1B\u914D\u7F6E\u672C\u5730\u5740\u5373\u8868\u793A\u63A5\u53D7\u8BE5\u5EF6\u8FDF\u3002\u4E5F\u53EF\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u7ACB\u5373\u66F4\u65B0\u3002</div>
+                <div style="margin-top: 10px; display: flex; align-items: center; gap: 10px;">
+                    <button type="button" class="btn btn-secondary" onclick="refreshRemoteMapping(this)">\u7ACB\u5373\u66F4\u65B0</button>
+                    <span class="remote-refresh-status text-gray font-size-12" aria-live="polite"></span>
+                </div>
+            \`;
+        } else if (value && value.length > 50) {
+            const rows = Math.min(Math.max(Math.ceil(value.length / 50), 3), 10);
+            container.innerHTML = \`
+                <label>\u53D8\u91CF\u503C *</label>
+                <textarea id="text-value" placeholder="\u4F8B\u5982: localhost" rows="\${rows}" class="text-monospace">\${escapeHtml(value || '')}</textarea>
+                \${recentDataBlock}
+            \`;
+        } else {
+            container.innerHTML = \`
+                <label>\u53D8\u91CF\u503C *</label>
+                <input type="text" id="text-value" placeholder="\u4F8B\u5982: localhost" value="\${escapeHtml(value || '')}" required>
+                \${recentDataBlock}
+            \`; 
+        }
+    }
+}
+
+// ===== \u989C\u8272\u6C60\u64CD\u4F5C\u51FD\u6570 =====
+
+// \u8272\u8F6E\u72B6\u6001
+let wheelHue = 0;
+let wheelLightness = 50;
+let wheelCleanup = null;
+
+// \u89E3\u6790\u989C\u8272\u6C60\u5B57\u7B26\u4E32\u4E3A\u5341\u8FDB\u5236\u6570\u7EC4
+function parseColorPool(str) {
+    if (!str) return [];
+    return str.split(',').map(c => parseInt(c.trim(), 10)).filter(c => !isNaN(c) && c >= 0 && c <= 16777215);
+}
+
+// \u6E32\u67D3\u989C\u8272\u6C60\u8272\u5757 HTML
+function renderColorItems(colors) {
+    if (colors.length === 0) return '<span class="color-pool-empty">\u672A\u914D\u7F6E\uFF0C\u5C06\u4F7F\u7528\u9ED8\u8BA4\u989C\u8272\u6C60</span>';
+    return colors.map((c, i) => \`
+        <div class="color-pool-item">
+            <span class="color-pool-swatch" style="background: #\${c.toString(16).padStart(6, '0')};"></span>
+            <span class="color-pool-value">\${c}</span>
+            <button type="button" class="color-pool-remove" onclick="removeColorFromPool(\${i})">&times;</button>
+        </div>
+    \`).join('');
+}
+
+// HSL -> RGB -> \u5341\u8FDB\u5236
+function hslToDecimal(h, s, l) {
+    s /= 100;
+    l /= 100;
+    const k = n => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    const r = Math.round(f(0) * 255);
+    const g = Math.round(f(8) * 255);
+    const b = Math.round(f(4) * 255);
+    return (r << 16) | (g << 8) | b;
+}
+
+// \u66F4\u65B0\u8272\u8F6E\u9884\u89C8
+function updateWheelPreview() {
+    const dec = hslToDecimal(wheelHue, 100, wheelLightness);
+    const hex = '#' + dec.toString(16).padStart(6, '0');
+    const swatch = document.getElementById('color-preview-swatch');
+    const hexLabel = document.getElementById('color-preview-hex');
+    const dot = document.getElementById('wheel-dot');
+    if (swatch) swatch.style.background = hex;
+    if (hexLabel) hexLabel.textContent = hex;
+    if (dot) dot.style.background = hex;
+}
+
+// \u521D\u59CB\u5316\u8272\u8F6E\u4EA4\u4E92
+function initColorWheel() {
+    if (wheelCleanup) wheelCleanup();
+
+    const wheel = document.getElementById('color-wheel');
+    const slider = document.getElementById('color-lightness');
+    if (!wheel) return;
+
+    let dragging = false;
+
+    function handleWheelEvent(e) {
+        const rect = wheel.getBoundingClientRect();
+        const cx = rect.width / 2;
+        const cy = rect.height / 2;
+        const x = e.clientX - rect.left - cx;
+        const y = e.clientY - rect.top - cy;
+        const dist = Math.sqrt(x * x + y * y);
+        const outerR = rect.width / 2;
+        const innerR = outerR * 0.22;
+        if (dist < innerR || dist > outerR) return;
+        let angle = Math.atan2(y, x) * 180 / Math.PI + 90;
+        if (angle < 0) angle += 360;
+        wheelHue = Math.round(angle % 360);
+        const dot = document.getElementById('wheel-dot');
+        if (dot) {
+            const r = (innerR + outerR) / 2;
+            const rad = (wheelHue - 90) * Math.PI / 180;
+            dot.style.left = (cx + r * Math.cos(rad) - 7) + 'px';
+            dot.style.top = (cy + r * Math.sin(rad) - 7) + 'px';
+        }
+        updateWheelPreview();
+    }
+
+    const onMove = e => {
+        if (dragging) handleWheelEvent(e);
+    };
+    const onTouchMove = e => {
+        if (dragging) handleWheelEvent(e.touches[0]);
+    };
+    const onUp = () => {
+        dragging = false;
+    };
+
+    wheel.addEventListener('mousedown', e => {
+        dragging = true;
+        handleWheelEvent(e);
+    });
+    wheel.addEventListener('touchstart', e => {
+        dragging = true;
+        handleWheelEvent(e.touches[0]);
+        e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('mouseup', onUp);
+    document.addEventListener('touchend', onUp);
+
+    if (slider) {
+        slider.addEventListener('input', function() {
+            wheelLightness = parseInt(this.value, 10);
+            updateWheelPreview();
+        });
+    }
+
+    wheelCleanup = () => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('touchmove', onTouchMove);
+        document.removeEventListener('mouseup', onUp);
+        document.removeEventListener('touchend', onUp);
+        wheelCleanup = null;
+    };
+
+    updateWheelPreview();
+}
+
+// \u989C\u8272\u6C60 - \u8FFD\u52A0\u989C\u8272\u503C
+function appendColorToPool(decimal) {
+    const textarea = document.getElementById('text-value');
+    const current = textarea.value.trim();
+    textarea.value = current ? current + ',' + decimal : String(decimal);
+    syncColorPoolDisplay();
+}
+
+// \u989C\u8272\u6C60 - \u4ECE\u8272\u8F6E\u6DFB\u52A0
+function addColorToPool() {
+    appendColorToPool(hslToDecimal(wheelHue, 100, wheelLightness));
+}
+
+// \u989C\u8272\u6C60 - \u968F\u673A\u6DFB\u52A0\uFF08crypto \u771F\u968F\u673A\uFF09
+function addRandomColorToPool() {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    appendColorToPool(arr[0] % 16777216);
+}
+
+// \u989C\u8272\u6C60 - \u5220\u9664\u6307\u5B9A\u989C\u8272
+function removeColorFromPool(index) {
+    const textarea = document.getElementById('text-value');
+    const colors = textarea.value.split(',').map(c => c.trim()).filter(c => c);
+    colors.splice(index, 1);
+    textarea.value = colors.join(',');
+    syncColorPoolDisplay();
+}
+
+// \u989C\u8272\u6C60 - \u6062\u590D\u9ED8\u8BA4\uFF08\u6E05\u7A7A\u503C\uFF0C\u540E\u7AEF\u9ED8\u8BA4\u503C\u81EA\u52A8\u751F\u6548\uFF09
+function resetColorPool() {
+    const textarea = document.getElementById('text-value');
+    textarea.value = '';
+    syncColorPoolDisplay();
+}
+
+// \u989C\u8272\u6C60 - \u540C\u6B65\u8272\u5757\u5C55\u793A
+function syncColorPoolDisplay() {
+    const textarea = document.getElementById('text-value');
+    const display = document.getElementById('color-pool-display');
+    if (!textarea || !display) return;
+    display.innerHTML = renderColorItems(parseColorPool(textarea.value));
+}
+
+// \u989C\u8272\u6C60 - \u6279\u91CF\u6DFB\u52A0\u5F39\u7A97
+function showBatchColorDialog() {
+    const overlay = document.createElement('div');
+    overlay.id = 'batch-color-overlay';
+    overlay.className = 'batch-color-overlay';
+    overlay.innerHTML = \`
+        <div class="batch-color-dialog">
+            <div style="font-size: 15px; font-weight: 600; margin-bottom: 12px;">\u6279\u91CF\u6DFB\u52A0\u989C\u8272</div>
+            <div class="form-help" style="margin: 0 0 10px 0;">\u652F\u6301\u5341\u8FDB\u5236\uFF08\u5982 16777215\uFF09\u548C\u5341\u516D\u8FDB\u5236\uFF08\u5982 #ffffff\uFF09\uFF0C\u9017\u53F7\u5206\u9694</div>
+            <textarea id="batch-color-input" class="batch-color-input" placeholder="\u4F8B\u5982: #ff0000, 65280, #0000ff, 16776960" rows="4"></textarea>
+            <div id="batch-color-preview" class="batch-color-preview"></div>
+            <div class="batch-color-actions">
+                <button type="button" class="btn btn-sm" onclick="closeBatchColorDialog()">\u53D6\u6D88</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="confirmBatchColor()">\u786E\u8BA4\u6DFB\u52A0</button>
+            </div>
+        </div>
+    \`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) {
+        if (e.target === overlay) closeBatchColorDialog();
+    });
+    const input = document.getElementById('batch-color-input');
+    if (input) input.addEventListener('input', updateBatchColorPreview);
+}
+
+// \u989C\u8272\u6C60 - \u5173\u95ED\u6279\u91CF\u5F39\u7A97
+function closeBatchColorDialog() {
+    const overlay = document.getElementById('batch-color-overlay');
+    if (overlay) overlay.remove();
+}
+
+// \u989C\u8272\u6C60 - \u89E3\u6790\u5355\u4E2A\u989C\u8272\u503C\uFF08\u652F\u6301\u5341\u8FDB\u5236\u548C #hex\uFF09
+function parseColorValue(raw) {
+    const s = raw.trim();
+    if (!s) return NaN;
+    if (s.startsWith('#')) {
+        const hex = s.slice(1);
+        if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+            const full = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+            return parseInt(full, 16);
+        }
+        if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+            return parseInt(hex, 16);
+        }
+        return NaN;
+    }
+    const n = parseInt(s, 10);
+    if (isNaN(n) || n < 0 || n > 16777215) return NaN;
+    return n;
+}
+
+// \u989C\u8272\u6C60 - \u6279\u91CF\u9884\u89C8
+function updateBatchColorPreview() {
+    const input = document.getElementById('batch-color-input');
+    const preview = document.getElementById('batch-color-preview');
+    if (!input || !preview) return;
+    const parts = input.value.split(',');
+    const html = parts.map(raw => {
+        const c = parseColorValue(raw);
+        if (isNaN(c)) return '';
+        return \`<span class="batch-color-preview-swatch" style="background: #\${c.toString(16).padStart(6, '0')};"></span>\`;
+    }).filter(Boolean).join('');
+    preview.innerHTML = html || '<span class="color-pool-empty">\u8F93\u5165\u989C\u8272\u540E\u9884\u89C8</span>';
+}
+
+// \u989C\u8272\u6C60 - \u786E\u8BA4\u6279\u91CF\u6DFB\u52A0
+function confirmBatchColor() {
+    const input = document.getElementById('batch-color-input');
+    if (!input) return;
+    const parts = input.value.split(',');
+    const valid = parts.map(raw => parseColorValue(raw)).filter(c => !isNaN(c));
+    if (valid.length === 0) {
+        customAlert('\u672A\u8BC6\u522B\u5230\u6709\u6548\u989C\u8272\u503C');
+        return;
+    }
+    const textarea = document.getElementById('text-value');
+    const current = textarea.value.trim();
+    const newVal = valid.map(String).join(',');
+    textarea.value = current ? current + ',' + newVal : newVal;
+    syncColorPoolDisplay();
+    closeBatchColorDialog();
+}
+
+// DANMU_OFFSET \u5FEB\u901F\u914D\u7F6E - \u5207\u6362\u89C4\u5219\u9762\u677F
+function toggleOffsetRulePanel() {
+    const panel = document.getElementById('offset-rule-panel');
+    if (panel) {
+        const isHidden = getComputedStyle(panel).display === 'none';
+        panel.style.display = isHidden ? 'block' : 'none';
+        const btn = document.getElementById('offset-rule-toggle');
+        if (btn) btn.innerHTML = isHidden ? uiIcon('chevron-up') + ' \u6536\u8D77' : uiIcon('plus') + ' \u6DFB\u52A0\u89C4\u5219';
+    }
+}
+
+// DANMU_OFFSET \u5FEB\u901F\u914D\u7F6E - \u5207\u6362\u6765\u6E90\u9009\u4E2D\u72B6\u6001
+function toggleOffsetSource(el) {
+    el.classList.toggle('selected');
+}
+
+// DANMU_OFFSET \u5FEB\u901F\u914D\u7F6E - \u786E\u8BA4\u6DFB\u52A0\u89C4\u5219
+function appendOffsetRule() {
+    const anime = document.getElementById('offset-anime').value.trim();
+    const season = document.getElementById('offset-season').value.trim();
+    const episode = document.getElementById('offset-episode').value.trim();
+    const seconds = document.getElementById('offset-seconds').value.trim();
+    const usePercent = !!document.getElementById('offset-use-percent')?.checked;
+
+    if (!anime) {
+        customAlert('\u8BF7\u8F93\u5165\u5267\u540D');
+        return;
+    }
+    if (!seconds) {
+        customAlert('\u8BF7\u8F93\u5165\u504F\u79FB\u79D2\u6570');
+        return;
+    }
+    if (episode && !season) {
+        customAlert('\u6307\u5B9A\u96C6\u65F6\u9700\u8981\u540C\u65F6\u6307\u5B9A\u5B63');
+        return;
+    }
+
+    let path = anime;
+    if (season) {
+        path += '/S' + season.padStart(2, '0');
+        if (episode) {
+            path += '/E' + episode.padStart(2, '0');
+        }
+    }
+
+    const sourcesEl = document.getElementById('offset-sources');
+    if (sourcesEl) {
+        const selectedSources = Array.from(sourcesEl.querySelectorAll('.offset-source-tag.selected'))
+            .map(el => el.dataset.value);
+        if (selectedSources.length > 0) {
+            path += '@' + selectedSources.join('&');
+        }
+    }
+
+    if (usePercent) {
+        path += '%';
+    }
+
+    const rule = path + ':' + seconds;
+    const textarea = document.getElementById('text-value');
+    const current = textarea.value.trim();
+    textarea.value = current ? current + ',' + rule : rule;
+
+    document.getElementById('offset-anime').value = '';
+    document.getElementById('offset-season').value = '';
+    document.getElementById('offset-episode').value = '';
+    document.getElementById('offset-seconds').value = '';
+    const usePercentEl = document.getElementById('offset-use-percent');
+    if (usePercentEl) {
+        usePercentEl.checked = false;
+    }
+    if (sourcesEl) {
+        sourcesEl.querySelectorAll('.offset-source-tag.selected').forEach(el => {
+            el.classList.remove('selected');
+        });
+    }
+    toggleOffsetRulePanel();
+}
+
+// CUSTOM_MERGE_RULES \u5FEB\u901F\u914D\u7F6E - \u7126\u70B9\u72B6\u6001\u8BB0\u5F55
+let currentMergeFocus = 'sec';
+
+function setMergeFocus(type) {
+    currentMergeFocus = type;
+}
+
+// CUSTOM_MERGE_RULES \u5FEB\u901F\u914D\u7F6E - \u5FEB\u6377\u8FFD\u52A0\u6765\u6E90
+function appendSourceToMerge(source) {
+    const inputId = currentMergeFocus === 'sec' ? 'merge-sec-entity' : 'merge-prim-entity';
+    const inputEl = document.getElementById(inputId);
+    if (!inputEl) return;
+
+    let val = inputEl.value.trim();
+    if (val.includes('@')) {
+        val += '&' + source;
+    } else {
+        val += '@' + source;
+    }
+    inputEl.value = val;
+    inputEl.focus(); // \u4FDD\u6301\u7126\u70B9\uFF0C\u65B9\u4FBF\u7528\u6237\u8FDE\u7EED\u70B9\u51FB\u591A\u4E2A\u6765\u6E90
+}
+
+// CUSTOM_MERGE_RULES \u5FEB\u901F\u914D\u7F6E - \u5207\u6362\u89C4\u5219\u9762\u677F
+function toggleMergeRulePanel() {
+    const panel = document.getElementById('merge-rule-panel');
+    if (panel) {
+        const isHidden = getComputedStyle(panel).display === 'none';
+        panel.style.display = isHidden ? 'block' : 'none';
+        const btn = document.getElementById('merge-rule-toggle');
+        if (btn) btn.innerHTML = isHidden ? uiIcon('chevron-up') + ' \u6536\u8D77' : uiIcon('plus') + ' \u6DFB\u52A0\u89C4\u5219';
+    }
+}
+
+// CUSTOM_MERGE_RULES \u5FEB\u901F\u914D\u7F6E - \u5207\u6362\u64CD\u4F5C\u7B26\u8054\u52A8
+function onMergeActionChange() {
+    const action = document.getElementById('merge-action').value;
+    const routeRow = document.getElementById('merge-route-row');
+    const hint = document.getElementById('merge-action-hint');
+
+    if (action === '\xD7') {
+        if (routeRow) routeRow.style.display = 'none';
+        if (hint) hint.textContent = '\u963B\u65AD';
+    } else {
+        if (routeRow) routeRow.style.display = 'flex';
+        if (hint) hint.textContent = '\u5408\u5E76';
+    }
+}
+
+// CUSTOM_MERGE_RULES \u5FEB\u901F\u914D\u7F6E - \u786E\u8BA4\u6DFB\u52A0\u89C4\u5219
+function appendMergeRule() {
+    const secEntity = document.getElementById('merge-sec-entity').value.trim();
+    const action = document.getElementById('merge-action').value;
+    const primEntity = document.getElementById('merge-prim-entity').value.trim();

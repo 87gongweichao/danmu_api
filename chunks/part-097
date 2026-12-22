@@ -1,0 +1,365 @@
+A7A\u4FDD\u5B58\u5373\u6062\u590D\u9ED8\u8BA4)" style="flex: 1; min-width: 200px;">
+                        <button class="btn btn-primary" onclick="saveBaseUrl()">\u4FDD\u5B58\u5E76\u5237\u65B0</button>
+                    </div>
+                    <p style="color: var(--theme-muted); font-size: 12px; margin-top: 5px;">* \u8BBE\u7F6E\u5C06\u4FDD\u5B58\u5728\u6D4F\u89C8\u5668\u672C\u5730\u5B58\u50A8\u4E2D\uFF0C\u6E05\u9664\u7F51\u9875\u7684"\u672C\u5730\u5B58\u50A8\u7A7A\u95F4"\u6216\u8005\u8F93\u5165\u6846\u4E2D\u7559\u7A7A\u5E76\u4FDD\u5B58\u53EF\u6062\u590D\u9ED8\u8BA4</p>
+                </div>
+
+                <p class="preview-description">\u5F53\u524D\u751F\u6548\u7684\u73AF\u5883\u53D8\u91CF\u914D\u7F6E</p>
+                <div class="preview-toolbar">
+                    <nav class="preview-categories" id="preview-categories" aria-label="\u914D\u7F6E\u5206\u7C7B"></nav>
+                    <div class="preview-search">
+                        <input
+                            type="text"
+                            id="preview-search-input"
+                            placeholder="\u641C\u7D22\u952E\u540D\u3001\u503C\u6216\u8BF4\u660E"
+                            aria-label="\u641C\u7D22\u914D\u7F6E"
+                            autocomplete="off"
+                            oninput="handlePreviewSearch(event)"
+                        >
+                        <button
+                            type="button"
+                            class="preview-search-clear"
+                            id="preview-search-clear"
+                            onclick="clearPreviewSearch()"
+                            title="\u6E05\u9664\u641C\u7D22"
+                            aria-label="\u6E05\u9664\u641C\u7D22"
+                            hidden
+                        >&times;</button>
+                    </div>
+                </div>
+                <div class="preview-status" id="preview-status" aria-live="polite"></div>
+                <div class="preview-area" id="preview-area" aria-live="polite">
+                    <p class="text-gray">\u6B63\u5728\u52A0\u8F7D\u914D\u7F6E...</p>
+                </div>
+            </div>
+
+            <!-- \u65E5\u5FD7\u67E5\u770B -->
+            <div class="section" id="logs-section">
+                <h2>\u65E5\u5FD7\u67E5\u770B</h2>
+                <div class="log-controls">
+                    <div>
+                        <button class="btn btn-primary" onclick="refreshLogs()">${kr("refresh-cw")} \u5237\u65B0\u65E5\u5FD7</button>
+                        <button class="btn btn-danger" onclick="clearLogs()">${kr("trash-2")} \u6E05\u7A7A\u65E5\u5FD7</button>
+                    </div>
+                    <span style="color: #666;">\u5B9E\u65F6\u65E5\u5FD7\u76D1\u63A7</span>
+                </div>
+                <div class="log-container" id="log-container"></div>
+            </div>
+
+            <!-- \u63A5\u53E3\u8C03\u8BD5 -->
+            <div class="section" id="api-section">
+                <h2>\u63A5\u53E3\u8C03\u8BD5</h2>
+                <div class="api-top-tabs">
+                    <button class="api-top-tab active" onclick="switchApiTopTab('danmu-test', event)">\u5F39\u5E55\u6D4B\u8BD5</button>
+                    <button class="api-top-tab" onclick="switchApiTopTab('debug', event)">\u63A5\u53E3\u8C03\u8BD5</button>
+                </div>
+
+                <div class="api-tab-content" id="api-debug-content">
+                    <div class="api-selector">
+                        <div class="form-group">
+                            <label>\u9009\u62E9\u63A5\u53E3</label>
+                            <select id="api-select" onchange="loadApiParams()">
+                                <option value="">-- \u8BF7\u9009\u62E9\u63A5\u53E3 --</option>
+                                <option value="searchAnime">\u641C\u7D22\u52A8\u6F2B - /api/v2/search/anime</option>
+                                <option value="searchEpisodes">\u641C\u7D22\u5267\u96C6 - /api/v2/search/episodes</option>
+                                <option value="matchAnime">\u5339\u914D\u52A8\u6F2B - /api/v2/match</option>
+                                <option value="getBangumi">\u83B7\u53D6\u756A\u5267\u8BE6\u60C5 - /api/v2/bangumi/:animeId</option>
+                                <option value="getComment">\u83B7\u53D6\u5F39\u5E55 - /api/v2/comment/:commentId</option>
+                                <option value="getSegmentComment">\u83B7\u53D6\u5206\u7247\u5F39\u5E55 - /api/v2/segmentcomment</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="api-params" id="api-params" style="display: none;">
+                        <h3 style="margin-bottom: 15px;">\u63A5\u53E3\u53C2\u6570</h3>
+                        <div id="params-form"></div>
+                        <button class="btn btn-success" onclick="testApi()">\u53D1\u9001\u8BF7\u6C42</button>
+                    </div>
+                    <div id="api-response-container" style="display: none;">
+                        <h3 style="margin: 20px 0 10px;">\u54CD\u5E94\u7ED3\u679C</h3>
+                        <div class="api-response" id="api-response"></div>
+                    </div>
+                </div>
+
+                <div class="api-tab-content active" id="danmu-test-content">
+                    <div class="danmu-test-tabs">
+                        <button class="danmu-test-tab active" onclick="switchDanmuTestTab('auto', event)">\u81EA\u52A8\u5339\u914D\u6D4B\u8BD5</button>
+                        <button class="danmu-test-tab" onclick="switchDanmuTestTab('manual', event)">\u624B\u52A8\u5339\u914D\u6D4B\u8BD5</button>
+                        <button class="danmu-test-tab" onclick="switchDanmuTestTab('favorite', event)">\u6536\u85CF</button>
+                    </div>
+
+                    <div class="danmu-test-panel active" id="auto-match-panel">
+                        <p style="color: #666; margin-bottom: 15px;">\u6A21\u62DF\u64AD\u653E\u5668\u81EA\u52A8\u5339\u914D\u6D41\u7A0B\uFF1A\u8F93\u5165\u6587\u4EF6\u540D \u2192 \u5339\u914D\u5267\u96C6 \u2192 \u83B7\u53D6\u5F39\u5E55</p>
+                        <div class="form-group" style="margin-bottom: 15px;">
+                            <label>\u6587\u4EF6\u540D</label>
+                            <div style="display:flex;gap:10px;margin-top:5px;flex-wrap:wrap;">
+                                <input type="text" id="auto-match-filename" placeholder="\u793A\u4F8B: \u751F\u4E07\u7269 S02E08, \u65E0\u5FE7\u6E21.S02E08.2160p.WEB-DL" style="flex:1;">
+                                <button class="btn btn-success" id="auto-match-btn" onclick="autoMatchTest()">\u5F00\u59CB\u5339\u914D</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="danmu-test-panel" id="manual-match-panel">
+                        <p style="color: #666; margin-bottom: 15px;">\u6A21\u62DF\u64AD\u653E\u5668\u624B\u52A8\u641C\u7D22\u6D41\u7A0B\uFF1A\u641C\u7D22\u52A8\u6F2B \u2192 \u9009\u62E9\u756A\u5267 \u2192 \u9009\u62E9\u5267\u96C6 \u2192 \u83B7\u53D6\u5F39\u5E55</p>
+                        <div class="form-group" style="margin-bottom: 15px;">
+                            <label>\u641C\u7D22\u5173\u952E\u5B57</label>
+                            <div class="search-actions">
+                                <input type="text" id="manual-search-keyword" placeholder="\u8BF7\u8F93\u5165\u52A8\u6F2B\u540D\u79F0" style="flex:1;">
+                                <button class="btn btn-success favorite-action-btn" id="manual-favorite-btn" onclick="favoriteManualSearch()" disabled>\u6536\u85CF</button>
+                                <button class="btn btn-primary" id="manual-search-btn" onclick="manualSearchAnime()">\u641C\u7D22</button>
+                            </div>
+                        </div>
+                        <div id="manual-anime-list" style="display:none;"></div>
+                        <div id="manual-episode-list" style="display:none;"></div>
+                    </div>
+
+                    <div class="danmu-test-panel" id="favorite-panel">
+                        <p style="color: #666; margin-bottom: 15px;">\u6536\u85CF\u540E\u7684\u5267\u96C6\u4F1A\u6C38\u4E45\u7F13\u5B58\uFF0C\u540E\u7EED\u5339\u914D\u53EF\u79D2\u7EA7\u8FD4\u56DE\u7F13\u5B58\u7ED3\u679C\uFF1B\u5BF9\u4E8E\u300A\u706B\u5F71\u5FCD\u8005\u300B\u300A\u540D\u4FA6\u63A2\u67EF\u5357\u300B\u7B49\u96C6\u6570\u8F83\u591A\u7684\u5267\u96C6\u5C24\u5176\u6709\u7528\uFF0C\u65E0\u9700\u6BCF\u6B21\u91CD\u65B0\u641C\u7D22\u3002\u53EF\u5728\u201C\u624B\u52A8\u5339\u914D\u6D4B\u8BD5\u201D\u754C\u9762\u641C\u7D22\u5267\u96C6\u540E\uFF0C\u70B9\u51FB\u201C\u6536\u85CF\u201D\u6309\u94AE\u6DFB\u52A0\u641C\u7D22\u7ED3\u679C\u6536\u85CF\u3002\u53EA\u7F13\u5B58\u5267\u96C6\u641C\u7D22\u7ED3\u679C\uFF0C\u4E0D\u7F13\u5B58\u5F39\u5E55\u3002Vercel\u3001Netlify\u3001Cloudflare \u7B49\u4E91\u5E73\u53F0\u9700\u914D\u7F6E UPSTASH_REDIS_REST_URL \u548C UPSTASH_REDIS_REST_TOKEN \u624D\u80FD\u4F7F\u7528\u6536\u85CF\u3002</p>
+                        <div class="form-group" style="margin-bottom: 15px;">
+                            <label>\u641C\u7D22\u6536\u85CF</label>
+                            <div style="display:flex;gap:10px;margin-top:5px;">
+                                <input type="text" id="favorite-search-input" placeholder="\u641C\u7D22\u6536\u85CF\u5267\u540D\u6216\u6765\u6E90" oninput="handleFavoriteSearch(event)" style="flex:1;">
+                                <button class="btn btn-primary" onclick="loadFavoriteList()">\u5237\u65B0\u5217\u8868</button>
+                            </div>
+                        </div>
+                        <div class="preview-status" id="favorite-list-status" aria-live="polite"></div>
+                        <div class="favorite-list" id="favorite-list"></div>
+                    </div>
+
+                    <div class="modal" id="favorite-schedule-modal">
+                        <div class="modal-content favorite-schedule-modal-content">
+                            <div class="modal-header">
+                                <h3>\u8BBE\u7F6E\u5B9A\u65F6\u5237\u65B0</h3>
+                                <button class="close-btn" onclick="closeFavoriteScheduleModal()">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="favorite-schedule-hint">\u6309\u5317\u4EAC\u65F6\u95F4\u6267\u884C\uFF0C\u4EC5 Node/Docker \u90E8\u7F72\u652F\u6301\u5B9A\u65F6\u5237\u65B0\u3002</p>
+                                <input type="hidden" id="favorite-schedule-keyword">
+                                <div class="form-group">
+                                    <label for="favorite-schedule-frequency">\u5237\u65B0\u9891\u7387</label>
+                                    <select id="favorite-schedule-frequency" onchange="toggleFavoriteScheduleWeekday()">
+                                        <option value="daily">\u6BCF\u5929</option>
+                                        <option value="weekly">\u6BCF\u5468</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" id="favorite-schedule-weekday-group" style="display:none;">
+                                    <label for="favorite-schedule-weekday">\u661F\u671F</label>
+                                    <select id="favorite-schedule-weekday">
+                                        <option value="1">\u5468\u4E00</option><option value="2">\u5468\u4E8C</option><option value="3">\u5468\u4E09</option>
+                                        <option value="4">\u5468\u56DB</option><option value="5">\u5468\u4E94</option><option value="6">\u5468\u516D</option><option value="7">\u5468\u65E5</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="favorite-schedule-time">\u65F6\u95F4</label>
+                                    <input type="time" id="favorite-schedule-time" value="03:00">
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button class="btn btn-danger" id="favorite-schedule-disable-btn" onclick="disableFavoriteSchedule()">\u5173\u95ED\u5B9A\u65F6\u5237\u65B0</button>
+                                <button class="btn btn-primary" onclick="closeFavoriteScheduleModal()">\u53D6\u6D88</button>
+                                <button class="btn btn-success" onclick="saveFavoriteSchedule()">\u4FDD\u5B58</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="danmu-result-area" style="display:none;"></div>
+                </div>
+            </div>
+
+            <!-- \u63A8\u9001\u5F39\u5E55 -->
+            <div class="section" id="push-section">
+                <h2>\u63A8\u9001\u5F39\u5E55</h2>
+                <p style="color: #666; margin-bottom: 15px;">\u652F\u6301OK\u5F71\u89C6\u7B49\u64AD\u653E\u5668\uFF0C\u4E24\u7AEF\u9700\u8981\u5728\u540C\u4E00\u5C40\u57DF\u7F51\u6216\u4F7F\u7528\u516C\u7F51ip\uFF0C\u63A8\u9001\u5730\u5740\u683C\u5F0F\u5982 http://127.0.0.1:9978/action?do=refresh&type=danmaku&path=</p>
+                <div class="push-controls" style="margin-bottom: 20px;">
+                    <div class="form-group" style="margin-bottom: 15px;">
+                        <label>\u63A8\u9001\u5730\u5740</label>
+                        <input type="text" id="push-url" placeholder="\u8BF7\u8F93\u5165\u63A8\u9001\u5730\u5740\uFF0C\u4F8B\u5982: http://127.0.0.1:9978/action?do=refresh&type=danmaku&path=" style="width: 100%; padding: 8px; margin-top: 5px;">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 15px;">
+                        <label>\u641C\u7D22\u5173\u952E\u5B57</label>
+                        <div style="margin-top: 5px;">
+                            <input type="text" id="push-search-keyword" placeholder="\u8BF7\u8F93\u5165\u641C\u7D22\u5173\u952E\u5B57" style="width: calc(100% - 100px); padding: 8px; display: inline-block;">
+                            <button class="btn btn-primary" onclick="searchAnimeForPush()" style="width: 80px; display: inline-block; margin-left: 10px;">\u641C\u7D22</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="push-anime-list" class="anime-list" style="display: none;"></div>
+                <div id="push-episode-list" class="episode-list" style="display: none; margin-top: 20px;"></div>
+            </div>
+
+            <!-- \u8BF7\u6C42\u8BB0\u5F55 -->
+            <div class="section" id="request-records-section">
+                <h2>\u8BF7\u6C42\u8BB0\u5F55</h2>
+                <div class="log-controls">
+                    <div style="display: flex; align-items: center; gap: 15px;">
+                        <button class="btn btn-primary" id="refresh-request-records">${kr("refresh-cw")} \u5237\u65B0\u8BB0\u5F55</button>
+                        <span id="total-requests-today" style="color: #ff5722; font-size: 1.2em; font-weight: bold;"></span>
+                    </div>
+                    <span style="color: #666;">\u4E91\u670D\u52A1\u90E8\u7F72\u9700\u8981\u914D\u7F6Eredis</span>
+                </div>
+                <div class="request-records-container" id="request-records-list"></div>
+            </div>
+
+            <div class="section" id="local-danmu-section">
+                <h2>\u672C\u5730\u5F39\u5E55</h2>
+                <p id="local-danmu-permission" class="preview-description"></p>
+                <div id="local-danmu-upload-panel">
+                    <div class="form-group local-danmu-file-field">
+                        <label for="local-danmu-file">\u5F39\u5E55\u6587\u4EF6</label>
+                        <input type="file" id="local-danmu-file" accept=".xml,.json,.ass,.ssa,.csv,.txt" multiple aria-describedby="local-danmu-file-hint" data-can-upload="globals.localDanmuCanUpload" onclick="return checkLocalDanmuWritePermission('\u4E0A\u4F20', event)">
+                        <p id="local-danmu-file-hint" class="local-danmu-file-hint">\u652F\u6301 XML\u3001JSON\u3001ASS\u3001SSA\u3001CSV\u3001TXT\uFF0C\u53EF\u591A\u9009\u540C\u4E00\u90E8\u5267\u7684\u5F39\u5E55\u6587\u4EF6\uFF0C\u6BCF\u4E2A\u6587\u4EF6\u4E0D\u8D85\u8FC7 10 MB</p>
+                    </div>
+                    <div class="local-danmu-fields" id="local-danmu-fields">
+                        <div class="form-group local-danmu-name-field"><label for="local-danmu-title">\u6807\u9898\uFF08\u5FC5\u586B\uFF09</label><input id="local-danmu-title" placeholder="\u7535\u89C6\u5267\u6216\u5F71\u7247\u6807\u9898"></div>
+                        <div class="form-group">
+                            <label id="local-danmu-year-label" for="local-danmu-year">\u5E74\u4EFD\uFF08\u5FC5\u586B\uFF09</label>
+                            <select id="local-danmu-year" required>
+                                ${Cet}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="local-danmu-type">\u7C7B\u578B\uFF08\u5FC5\u586B\uFF09</label>
+                            <select id="local-danmu-type" required>
+                                <option value="" disabled selected>\u8BF7\u9009\u62E9</option>
+                                <option value="tv">tv</option>
+                                <option value="movie">movie</option>
+                                <option value="ova">ova</option>
+                                <option value="special">special</option>
+                            </select>
+                        </div>
+                        <div class="form-group"><label id="local-danmu-season-label" for="local-danmu-season">\u5B63</label><input id="local-danmu-season" type="number" min="0" step="1" value="1"></div>
+                        <div class="form-group" id="local-danmu-episode-field"><label id="local-danmu-episode-label" for="local-danmu-episode">\u96C6</label><input id="local-danmu-episode" type="number" min="1" step="1" value="1"></div>
+                        <button id="local-danmu-upload-button" type="button" class="btn btn-success" onclick="uploadLocalDanmu()">\u4E0A\u4F20\u5E76\u89E3\u6790</button>
+                    </div>
+                    <p class="preview-description">tv \u9ED8\u8BA4\u7B2C 1 \u5B63\u7B2C 1 \u96C6\uFF0Cova/special \u9ED8\u8BA4 Season 00\uFF0Cmovie \u7684\u5B63\u548C\u96C6\u53EF\u7559\u7A7A\u3002\u6807\u9898\u3001\u5E74\u4EFD\u3001\u7C7B\u578B\u548C\u5B63\u76F8\u540C\u7684\u6587\u4EF6\u4F1A\u5F52\u4E3A\u4E00\u4E2A\u5267\u96C6\uFF0C\u5C55\u5F00\u540E\u53EF\u67E5\u770B\u5404\u96C6\u3002\u540C\u4E00\u5B63\u7684\u540C\u4E00\u96C6\u91CD\u65B0\u4E0A\u4F20\u4F1A\u66FF\u6362\u539F\u6587\u4EF6\u3002</p>
+                    <div id="local-danmu-batch-preview" class="local-danmu-batch-preview" hidden>
+                        <p class="local-danmu-file-hint">\u6279\u91CF\u5BFC\u5165\u7528\u4E8E\u540C\u4E00\u90E8\u7535\u89C6\u5267\uFF08tv\uFF09\uFF0C\u6807\u9898\u3001\u5E74\u4EFD\u548C\u5B63\u6CBF\u7528\u4E0A\u65B9\u8BBE\u7F6E\u3002\u96C6\u6570\u4ECE\u6587\u4EF6\u540D\u8BC6\u522B\uFF0C\u53EF\u9010\u4E2A\u4FEE\u6539\uFF1B\u672A\u8BC6\u522B\u7684\u8BF7\u624B\u52A8\u586B\u5199\uFF0C\u540C\u4E00\u6279\u6B21\u4E0D\u80FD\u91CD\u590D\u3002</p>
+                        <div id="local-danmu-batch-list"></div>
+                    </div>
+                    <div id="local-danmu-upload-status" class="preview-status" aria-live="polite"></div>
+                </div>
+                <div class="form-group local-danmu-search">
+                    <label for="local-danmu-search">\u641C\u7D22\u5DF2\u4E0A\u4F20\u6807\u9898</label>
+                    <input type="search" id="local-danmu-search" placeholder="\u8F93\u5165\u6807\u9898\u5173\u952E\u8BCD" autocomplete="off">
+                </div>
+                <div id="local-danmu-list" class="favorite-list"></div>
+            </div>
+
+            <!-- \u7CFB\u7EDF\u914D\u7F6E -->
+            <div class="section" id="env-section">
+                <div class="env-section-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
+                    <div>
+                        <h2 style="margin: 0;">\u73AF\u5883\u53D8\u91CF\u914D\u7F6E</h2>
+                        <p style="margin: 5px 0 0 0; color: #666; font-size: 0.9em;">vercel/netlify/edgeone\u5E73\u53F0\u4FEE\u6539\u53D8\u91CF\u540E\u9700\u8981\u91CD\u65B0\u90E8\u7F72</p>
+                </div>
+                <div class="env-toolbar-actions" style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <button class="btn btn-primary config-transfer-btn" onclick="exportSystemConfig()" title="\u4E0B\u8F7D\u5F53\u524D\u73AF\u5883\u53D8\u91CF\u914D\u7F6E\u6587\u4EF6">
+                        ${kr("upload")} \u5BFC\u51FA\u914D\u7F6E
+                    </button>
+                    <button class="btn btn-primary config-transfer-btn" onclick="triggerConfigImport()" title="\u4E0A\u4F20 JSON \u6587\u4EF6\u5E76\u5BFC\u5165\u73AF\u5883\u53D8\u91CF\u914D\u7F6E">
+                        ${kr("download")} \u5BFC\u5165\u914D\u7F6E
+                    </button>
+                    <input type="file" id="config-import-file" accept=".json,application/json" style="display: none;" onchange="importSystemConfigFile(this.files[0])">
+                    <button class="btn btn-danger" onclick="showClearCacheModal()" title="\u6E05\u7406\u7CFB\u7EDF\u7F13\u5B58">
+                        ${kr("trash-2")} \u6E05\u7406\u7F13\u5B58
+                    </button>
+                    <button class="btn btn-success" onclick="showDeploySystemModal()" title="\u91CD\u65B0\u90E8\u7F72\u7CFB\u7EDF">
+                        ${kr("cloud-up")} \u91CD\u65B0\u90E8\u7F72
+                    </button>
+                </div>
+
+                <!-- \u6E05\u7406\u7F13\u5B58\u786E\u8BA4\u6A21\u6001\u6846 -->
+                <div class="modal" id="clear-cache-modal">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h3>\u9009\u62E9\u8981\u6E05\u7406\u7684\u7F13\u5B58</h3>
+                            <button class="close-btn" onclick="hideClearCacheModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="cache-clear-hint">\u8BF7\u52FE\u9009\u9700\u8981\u6E05\u7406\u7684\u7F13\u5B58\u9879\uFF1A</p>
+                            <div class="cache-clear-toolbar">
+                                <span class="cache-clear-count" id="cache-clear-count"></span>
+                                <div class="cache-clear-actions">
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="selectAllCacheItems(true)">\u5168\u9009</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="selectAllCacheItems(false)">\u5168\u4E0D\u9009</button>
+                                </div>
+                            </div>
+                            <div class="cache-clear-options">
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="searchCache" checked onchange="updateCacheClearCount()"> \u641C\u7D22\u7ED3\u679C\u7F13\u5B58</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="commentCache" checked onchange="updateCacheClearCount()"> \u5F39\u5E55\u5185\u5BB9\u7F13\u5B58</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="requestHistory" checked onchange="updateCacheClearCount()"> \u8BF7\u6C42\u5386\u53F2\u8BB0\u5F55</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="animes" checked onchange="updateCacheClearCount()"> \u52A8\u6F2B\u641C\u7D22\u7F13\u5B58 (animes)</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="bangumiData" checked onchange="updateCacheClearCount()"> \u52A8\u753B\u5143\u6570\u636E\u7F13\u5B58 (bangumiData)</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="episodeIds" checked onchange="updateCacheClearCount()"> \u5267\u96C6ID\u7F13\u5B58 (episodeIds)</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="episodeNum" checked onchange="updateCacheClearCount()"> \u5267\u96C6\u7F16\u53F7\u7F13\u5B58 (episodeNum)</label>
+                                <label class="cache-clear-item"><input type="checkbox" class="app-checkbox" name="cacheItem" value="lastSelectMap" checked onchange="updateCacheClearCount()"> \u6700\u540E\u9009\u62E9\u6620\u5C04\u7F13\u5B58 (lastSelectMap)</label>
+                            </div>
+                            <p class="cache-clear-note">\u6E05\u7406\u540E\u53EF\u80FD\u9700\u8981\u91CD\u65B0\u767B\u5F55</p>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-success" onclick="confirmClearCache()">\u786E\u8BA4\u6E05\u7406</button>
+                            <button class="btn btn-danger" onclick="hideClearCacheModal()">\u53D6\u6D88</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- \u91CD\u65B0\u90E8\u7F72\u786E\u8BA4\u6A21\u6001\u6846 -->
+                <div class="modal" id="deploy-system-modal">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h3>\u786E\u8BA4\u91CD\u65B0\u90E8\u7F72</h3>
+                            <button class="close-btn" onclick="hideDeploySystemModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <p style="margin-bottom: 20px;">\u786E\u5B9A\u8981\u91CD\u65B0\u90E8\u7F72\u7CFB\u7EDF\u5417\uFF1F</p>
+                            <div class="warning-box">
+                                <p style="margin: 0;">\u90E8\u7F72\u8FC7\u7A0B\u4E2D\uFF1A</p>
+                                <ul class="confirmation-list">
+                                    <li>\u7CFB\u7EDF\u5C06\u77ED\u6682\u4E0D\u53EF\u7528</li>
+                                    <li>\u6240\u6709\u914D\u7F6E\u5C06\u91CD\u65B0\u52A0\u8F7D</li>
+                                    <li>\u670D\u52A1\u5C06\u81EA\u52A8\u91CD\u542F</li>
+                                </ul>
+                                <p style="margin-top: 10px;">\u9884\u8BA1\u8017\u65F6\uFF1A30-90\u79D2</p>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-success" onclick="confirmDeploySystem()">\u786E\u8BA4\u90E8\u7F72</button>
+                            <button class="btn btn-danger" onclick="hideDeploySystemModal()">\u53D6\u6D88</button>
+                        </div>
+                    </div>
+                </div>
+                </div>
+
+                <div class="preview-toolbar env-config-toolbar">
+                    <nav class="preview-categories" id="env-categories" aria-label="\u7CFB\u7EDF\u914D\u7F6E\u5206\u7C7B"></nav>
+                    <div class="preview-search">
+                        <input
+                            type="text"
+                            id="env-search-input"
+                            placeholder="\u641C\u7D22\u952E\u540D\u3001\u503C\u6216\u8BF4\u660E"
+                            aria-label="\u641C\u7D22\u7CFB\u7EDF\u914D\u7F6E"
+                            autocomplete="off"
+                            oninput="handleEnvSearch(event)"
+                        >
+                        <button
+                            type="button"
+                            class="preview-search-clear"
+                            id="env-search-clear"
+                            onclick="clearEnvSearch()"
+                            title="\u6E05\u9664\u641C\u7D22"
+                            aria-label="\u6E05\u9664\u641C\u7D22"
+                            hidden
+                        >&times;</button>
+                    </div>
+                </div>
+                <div class="preview-status" id="env-search-status" aria-live="polite"></div>
+
+                <div class="theme-settings" id="theme-settings" hidden>
+                    <div class="theme-settings-copy">
+                        <h3>\u754C\u9762\u4E3B\u9898</h3>
+                        <span class="theme-current-label" id="theme-current-label">UI_THEME \xB7 \u7ECF\u5178\u9ED8\u8BA4</span>
+                    </div>
+                    <div class="theme-options" role="radiogroup" aria-label="\u754C\u9762\u4E3B\u9898\u9009\u62E9">
+                        <button type="button" role="radio" class="theme-option" data-theme-option="lavender" aria-checked="false" onclick="selectTheme('lavender')" title="\u7ECF\u5178\u9ED8\u8BA4">
+                            <span class="theme-swatches" aria-hidden="true"><i style="background:#667eea"></i><i style="background:#5a6fd6"></i><i style="background:#eef0f8"></i></span><span class="theme-option-label">\u7ECF\u5178\u9ED8\u8BA4</span>
+                        </button>
+                        <button type="button" role="radio" class="theme-option" data-theme-opti

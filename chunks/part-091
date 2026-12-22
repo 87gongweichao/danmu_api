@@ -1,0 +1,531 @@
+      })
+                    .catch(error => {
+                        hideLoading();
+                        addLog(\`\u4E91\u7AEF\u90E8\u7F72\u8BF7\u6C42\u5931\u8D25: \${error.message}\`, 'error');
+                        addLog(\`\u274C \u4E91\u7AEF\u90E8\u7F72\u8BF7\u6C42\u5931\u8D25: \${error.message}\`, 'error');
+                    });
+                }
+            })
+            .catch(error => {
+                hideLoading();
+                addLog(\`\u83B7\u53D6\u90E8\u7F72\u5E73\u53F0\u4FE1\u606F\u5931\u8D25: \${error.message}\`, 'error');
+                console.error('\u83B7\u53D6\u90E8\u7F72\u5E73\u53F0\u4FE1\u606F\u5931\u8D25:', error);
+            });
+    });
+}
+
+// \u6A21\u62DF\u4E91\u7AEF\u90E8\u7F72\u8FC7\u7A0B
+function simulateDeployProcess() {
+    let progress = 0;
+    const progressInterval = setInterval(() => {
+        progress += Math.random() * 8;
+        if (progress >= 100) {
+            progress = 10;
+            clearInterval(progressInterval);
+        }
+        updateProgress(progress);
+    }, 300);
+
+    // \u6A21\u62DF\u90E8\u7F72\u6B65\u9AA4
+    const steps = [
+        { delay: 100, text: '\u68C0\u67E5\u73AF\u5883\u53D8\u91CF...', detail: '\u9A8C\u8BC1\u914D\u7F6E\u6587\u4EF6', log: '\u914D\u7F6E\u6587\u4EF6\u9A8C\u8BC1\u901A\u8FC7' },
+        { delay: 5000, text: '\u89E6\u53D1\u4E91\u7AEF\u90E8\u7F72...', detail: '\u90E8\u7F72\u5230\u5F53\u524D\u5E73\u53F0', log: '\u4E91\u7AEF\u90E8\u7F72\u5DF2\u89E6\u53D1' },
+        { delay: 9500, text: '\u6784\u5EFA\u9879\u76EE...', detail: '\u4E91\u7AEF\u6784\u5EFA\u4E2D', log: '\u4E91\u7AEF\u6784\u5EFA\u5B8C\u6210' },
+        { delay: 5000, text: '\u90E8\u7F72\u66F4\u65B0...', detail: '\u53D1\u5E03\u5230\u751F\u4EA7\u73AF\u5883', log: '\u66F4\u65B0\u5DF2\u90E8\u7F72' },
+        { delay: 5500, text: '\u670D\u52A1\u91CD\u542F...', detail: '\u5E94\u7528\u65B0\u914D\u7F6E', log: '\u670D\u52A1\u5DF2\u91CD\u542F' },
+        { delay: 5000, text: '\u5065\u5EB7\u68C0\u67E5...', detail: '\u9A8C\u8BC1\u670D\u52A1\u72B6\u6001', log: '\u6240\u6709\u670D\u52A1\u8FD0\u884C\u6B63\u5E38' },
+    ];
+
+    steps.forEach(step => {
+        setTimeout(() => {
+            updateLoadingText(step.text, step.detail);
+            addLog(step.log, 'success');
+        }, step.delay);
+    });
+
+    // \u90E8\u7F72\u540E\u68C0\u67E5\u670D\u52A1\u662F\u5426\u53EF\u7528
+    setTimeout(() => {
+        checkDeploymentStatus();
+    }, 900); // \u5EF6\u957F\u5EF6\u8FDF\u4EE5\u786E\u4FDD\u6A21\u62DF\u90E8\u7F72\u8FC7\u7A0B\u5B8C\u6210
+}
+
+// \u68C0\u67E5\u90E8\u7F72\u72B6\u6001\uFF0C\u6BCF\u96945\u79D2\u8BF7\u6C42/api/logs\u63A5\u53E3\u76F4\u5230\u8BF7\u6C42\u6210\u529F
+function checkDeploymentStatus() {
+    const checkInterval = setInterval(() => {
+        updateLoadingText('\u90E8\u7F72\u5B8C\u6210\uFF0C\u68C0\u67E5\u670D\u52A1\u72B6\u6001...', '\u6B63\u5728\u8BF7\u6C42 /api/logs \u63A5\u53E3');
+        addLog('\u6B63\u5728\u68C0\u67E5\u670D\u52A1\u72B6\u6001...', 'info');
+
+        fetch(buildApiUrl('/api/logs'))
+            .then(response => {
+                if (response.ok) {
+                    // \u8BF7\u6C42\u6210\u529F\uFF0C\u505C\u6B62\u68C0\u67E5
+                    clearInterval(checkInterval);
+                    // \u66F4\u65B0\u52A0\u8F7D\u72B6\u6001\u800C\u4E0D\u662F\u7ACB\u5373\u9690\u85CF
+                    updateLoadingText('\u90E8\u7F72\u6210\u529F\uFF01', '\u670D\u52A1\u5DF2\u91CD\u542F\u5E76\u6B63\u5E38\u8FD0\u884C');
+                    addLog('===== \u90E8\u7F72\u5B8C\u6210 =====', 'success');
+                    addLog('\u90E8\u7F72\u7248\u672C: ' + latestVersion, 'info');
+                    addLog('\u7CFB\u7EDF\u5DF2\u66F4\u65B0\u5E76\u91CD\u542F', 'success');
+                    
+                    // \u90E8\u7F72\u5B8C\u6210\u540E\u518D\u6B21\u786E\u8BA4\uFF0C\u8BBF\u95EE/api/logs\u63A5\u53E3\u6765\u786E\u8BA4\u90E8\u7F72\u5B8C\u6210
+                    confirmDeploymentByLogs();
+                } else {
+                    addLog('\u670D\u52A1\u68C0\u67E5\u4E2D - \u72B6\u6001\u7801: ' + response.status, 'info');
+                }
+            })
+            .catch(error => {
+                addLog('\u670D\u52A1\u68C0\u67E5\u4E2D - \u8FDE\u63A5\u5931\u8D25: ' + error.message, 'info');
+            });
+    }, 500); // \u6BCF5\u79D2\u68C0\u67E5\u4E00\u6B21
+}
+
+// \u90E8\u7F72\u5B8C\u6210\u540E\u901A\u8FC7\u8BBF\u95EE/api/logs\u63A5\u53E3\u6765\u786E\u8BA4\u90E8\u7F72\u5B8C\u6210
+function confirmDeploymentByLogs() {
+    // \u90E8\u7F72\u5B8C\u6210\u540E\u7684\u786E\u8BA4\u68C0\u67E5
+    let confirmationAttempts = 0;
+    const maxAttempts = 3; // \u6700\u591A\u5C1D\u8BD53\u6B21\u786E\u8BA4\u90E8\u7F72\u5B8C\u6210
+
+    const confirmationInterval = setInterval(() => {
+        confirmationAttempts++;
+        updateLoadingText('\u90E8\u7F72\u5B8C\u6210\u786E\u8BA4\u4E2D...', '\u6B63\u5728\u786E\u8BA4\u90E8\u7F72\u5B8C\u6210 (' + confirmationAttempts + '/' + maxAttempts + ')');
+        addLog('\u90E8\u7F72\u5B8C\u6210\u786E\u8BA4 - \u5C1D\u8BD5 ' + confirmationAttempts + '/' + maxAttempts, 'info');
+
+        fetch(buildApiUrl('/api/logs'))
+            .then(response => {
+                if (response.ok) {
+                    // \u8BF7\u6C42\u6210\u529F\uFF0C\u505C\u6B62\u786E\u8BA4\u68C0\u67E5
+                    clearInterval(confirmationInterval);
+                    // \u663E\u793A\u6210\u529F\u4FE1\u606F\u540E\u5EF6\u8FDF\u9690\u85CF\u52A0\u8F7D\u906E\u7F69
+                    updateLoadingText('\u90E8\u7F72\u786E\u8BA4\u6210\u529F\uFF01', '\u670D\u52A1\u5DF2\u91CD\u542F\u5E76\u6B63\u5E38\u8FD0\u884C');
+                    addLog('\u90E8\u7F72\u786E\u8BA4\u6210\u529F - /api/logs \u63A5\u53E3\u8BBF\u95EE\u6B63\u5E38', 'success');
+                    
+                    setTimeout(() => {
+                        hideLoading();
+                        // \u663E\u793A\u6210\u529F\u5F39\u7A97
+                        customAlert('\u{1F389} \u90E8\u7F72\u6210\u529F\uFF01\u4E91\u7AEF\u90E8\u7F72\u5DF2\u5B8C\u6210\uFF0C\u670D\u52A1\u5DF2\u91CD\u542F\uFF0C\u914D\u7F6E\u5DF2\u751F\u6548');
+                        addLog('\u{1F389} \u90E8\u7F72\u6210\u529F\uFF01\u4E91\u7AEF\u90E8\u7F72\u5DF2\u5B8C\u6210\uFF0C\u670D\u52A1\u5DF2\u91CD\u542F\uFF0C\u914D\u7F6E\u5DF2\u751F\u6548', 'success');
+                    }, 200);
+                } else if (confirmationAttempts >= maxAttempts) {
+                    // \u8FBE\u5230\u6700\u5927\u5C1D\u8BD5\u6B21\u6570\uFF0C\u505C\u6B62\u786E\u8BA4\u68C0\u67E5
+                    clearInterval(confirmationInterval);
+                    updateLoadingText('\u90E8\u7F72\u786E\u8BA4\u5B8C\u6210', '\u670D\u52A1\u5DF2\u91CD\u542F');
+                    addLog('\u90E8\u7F72\u786E\u8BA4\u5B8C\u6210 - \u5DF2\u8FBE\u5230\u6700\u5927\u5C1D\u8BD5\u6B21\u6570', 'warn');
+                    
+                    setTimeout(() => {
+                        hideLoading();
+                        // \u663E\u793A\u6210\u529F\u5F39\u7A97
+                        customAlert('\u{1F389} \u90E8\u7F72\u6210\u529F\uFF01\u4E91\u7AEF\u90E8\u7F72\u5DF2\u5B8C\u6210\uFF0C\u670D\u52A1\u5DF2\u91CD\u542F\uFF0C\u914D\u7F6E\u5DF2\u751F\u6548');
+                        addLog('\u{1F389} \u90E8\u7F72\u6210\u529F\uFF01\u4E91\u7AEF\u90E8\u7F72\u5DF2\u5B8C\u6210\uFF0C\u670D\u52A1\u5DF2\u91CD\u542F\uFF0C\u914D\u7F6E\u5DF2\u751F\u6548', 'success');
+                    }, 200);
+                } else {
+                    addLog('\u90E8\u7F72\u786E\u8BA4\u4E2D - \u72B6\u6001\u7801: ' + response.status, 'info');
+                }
+            })
+            .catch(error => {
+                if (confirmationAttempts >= maxAttempts) {
+                    // \u8FBE\u5230\u6700\u5927\u5C1D\u8BD5\u6B21\u6570\uFF0C\u505C\u6B62\u786E\u8BA4\u68C0\u67E5
+                    clearInterval(confirmationInterval);
+                    updateLoadingText('\u90E8\u7F72\u786E\u8BA4\u5B8C\u6210', '\u670D\u52A1\u5DF2\u91CD\u542F');
+                    addLog('\u90E8\u7F72\u786E\u8BA4\u5B8C\u6210 - \u5DF2\u8FBE\u5230\u6700\u5927\u5C1D\u8BD5\u6B21\u6570', 'warn');
+                    
+                    setTimeout(() => {
+                        hideLoading();
+                        // \u663E\u793A\u6210\u529F\u5F39\u7A97
+                        customAlert('\u{1F389} \u90E8\u7F72\u6210\u529F\uFF01\u4E91\u7AEF\u90E8\u7F72\u5DF2\u5B8C\u6210\uFF0C\u670D\u52A1\u5DF2\u91CD\u542F\uFF0C\u914D\u7F6E\u5DF2\u751F\u6548');
+                        addLog('\u{1F389} \u90E8\u7F72\u6210\u529F\uFF01\u4E91\u7AEF\u90E8\u7F72\u5DF2\u5B8C\u6210\uFF0C\u670D\u52A1\u5DF2\u91CD\u542F\uFF0C\u914D\u7F6E\u5DF2\u751F\u6548', 'success');
+                    }, 200);
+                } else {
+                    addLog('\u90E8\u7F72\u786E\u8BA4\u4E2D - \u8FDE\u63A5\u5931\u8D25: ' + error.message, 'info');
+                }
+            });
+    }, 5000); // \u6BCF5\u79D2\u68C0\u67E5\u4E00\u6B21\uFF0C\u7528\u4E8E\u786E\u8BA4\u90E8\u7F72\u5B8C\u6210
+}
+
+// \u68C0\u67E5URL\u4E2D\u7684token\u662F\u5426\u4E0EcurrentAdminToken\u5339\u914D
+function checkAdminToken() {
+    let _reverseProxy = customBaseUrl; // \u4F7F\u7528\u5168\u5C40\u53D8\u91CF customBaseUrl
+
+    // \u83B7\u53D6URL\u8DEF\u5F84\u5E76\u63D0\u53D6token
+    let urlPath = window.location.pathname;
+    
+    // \u5982\u679C\u914D\u7F6E\u4E86\u53CD\u4EE3\u8DEF\u5F84\uFF0C\u5FC5\u987B\u5148\u5265\u79BB\u5B83
+    if(_reverseProxy) {
+        try {
+            // \u89E3\u6790\u914D\u7F6E\u4E2D\u7684\u8DEF\u5F84\u90E8\u5206\uFF0C\u4F8B\u5982 http://192.168.8.1:2333/danmu_api => /danmu_api
+            let proxyPath = _reverseProxy.startsWith('http') 
+                ? new URL(_reverseProxy).pathname 
+                : _reverseProxy;
+            
+            // \u786E\u4FDD\u79FB\u9664\u5C3E\u90E8\u659C\u6760
+            if (proxyPath.endsWith('/')) {
+                proxyPath = proxyPath.slice(0, -1);
+            }
+            
+            // \u5982\u679C\u5F53\u524DURL\u5305\u542B\u6B64\u524D\u7F00\uFF0C\u5219\u79FB\u9664\u5B83
+            if(proxyPath && urlPath.startsWith(proxyPath)) {
+                urlPath = urlPath.substring(proxyPath.length);
+            }
+        } catch(e) {
+            console.error("\u89E3\u6790\u53CD\u4EE3\u8DEF\u5F84\u5931\u8D25", e);
+        }
+    }
+
+    const pathParts = urlPath.split('/').filter(part => part !== '');
+    const urlToken = pathParts.length > 0 ? pathParts[0] : currentToken; // \u5982\u679C\u6CA1\u6709\u8DEF\u5F84\u6BB5\uFF0C\u4F7F\u7528\u9ED8\u8BA4token
+    
+    // \u68C0\u67E5\u662F\u5426\u914D\u7F6E\u4E86ADMIN_TOKEN\u4E14URL\u4E2D\u7684token\u7B49\u4E8EcurrentAdminToken
+    return currentAdminToken && currentAdminToken.trim() !== '' && urlToken === currentAdminToken;
+}
+
+// \u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u76F8\u5173\u914D\u7F6E
+async function checkDeployPlatformConfig() {
+    // \u9996\u5148\u68C0\u67E5\u662F\u5426\u914D\u7F6E\u4E86ADMIN_TOKEN
+    if (!checkAdminToken()) {
+        // \u83B7\u53D6\u5F53\u524D\u9875\u9762\u7684\u534F\u8BAE\u3001\u4E3B\u673A\u548C\u7AEF\u53E3
+        const protocol = window.location.protocol;
+        const host = window.location.host;
+        
+        let displayBase;
+        if (customBaseUrl) {
+            displayBase = customBaseUrl.startsWith('http') 
+                ? customBaseUrl 
+                : (protocol + '//' + host + customBaseUrl);
+        } else {
+            displayBase = protocol + '//' + host;
+        }
+
+        if (displayBase.endsWith('/')) {
+            displayBase = displayBase.slice(0, -1);
+        }
+        
+        return { success: false, message: '\u8BF7\u5148\u914D\u7F6EADMIN_TOKEN\u73AF\u5883\u53D8\u91CF\u5E76\u4F7F\u7528\u6B63\u786E\u7684token\u8BBF\u95EE\u4EE5\u542F\u7528\u7CFB\u7EDF\u90E8\u7F72\u529F\u80FD\uFF01\\n\\n\u8BBF\u95EE\u65B9\u5F0F\uFF1A' + displayBase + '/{ADMIN_TOKEN}' };
+    }
+    
+    try {
+        const response = await fetch(buildApiUrl('/api/config', true));
+        if (!response.ok) {
+            throw new Error('HTTP error! status: ' + response.status);
+        }
+        
+        const config = await response.json();
+        const deployPlatform = config.envs.deployPlatform || 'node';
+        
+        // \u5982\u679C\u662Fnode\u90E8\u7F72\u5E73\u53F0\uFF0C\u53EA\u9700\u8981\u68C0\u67E5ADMIN_TOKEN
+        if (deployPlatform.toLowerCase() === 'node') {
+            return { success: true, message: 'Node\u90E8\u7F72\u5E73\u53F0\uFF0C\u4EC5\u9700\u914D\u7F6EADMIN_TOKEN' };
+        }
+        
+        // \u5BF9\u4E8E\u5176\u4ED6\u90E8\u7F72\u5E73\u53F0\uFF0C\u6536\u96C6\u6240\u6709\u7F3A\u5931\u7684\u73AF\u5883\u53D8\u91CF
+        const missingVars = [];
+        const deployPlatformProject = config.originalEnvVars.DEPLOY_PLATFROM_PROJECT;
+        const deployPlatformToken = config.originalEnvVars.DEPLOY_PLATFROM_TOKEN;
+        const deployPlatformAccount = config.originalEnvVars.DEPLOY_PLATFROM_ACCOUNT;
+        
+        if (!deployPlatformProject || deployPlatformProject.trim() === '') {
+            missingVars.push('DEPLOY_PLATFROM_PROJECT');
+        }
+        
+        if (!deployPlatformToken || deployPlatformToken.trim() === '') {
+            missingVars.push('DEPLOY_PLATFROM_TOKEN');
+        }
+        
+        // \u5BF9\u4E8E\u9700\u8981\u8D26\u53F7ID\u7684\u90E8\u7F72\u5E73\u53F0\uFF0C\u8FD8\u9700\u8981\u68C0\u67E5DEPLOY_PLATFROM_ACCOUNT
+        if (['netlify', 'cloudflare', 'huggingface'].includes(deployPlatform.toLowerCase())) {
+            if (!deployPlatformAccount || deployPlatformAccount.trim() === '') {
+                missingVars.push('DEPLOY_PLATFROM_ACCOUNT');
+            }
+        }
+        
+        if (missingVars.length > 0) {
+            const missingVarsStr = missingVars.join('\u3001');
+            return { success: false, message: '\u90E8\u7F72\u5E73\u53F0\u4E3A' + deployPlatform + '\uFF0C\u8BF7\u914D\u7F6E\u4EE5\u4E0B\u7F3A\u5931\u7684\u73AF\u5883\u53D8\u91CF\uFF1A' + missingVarsStr };
+        }
+        
+        return { success: true, message: deployPlatform + '\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E\u5B8C\u6574' };
+    } catch (error) {
+        console.error('\u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E\u5931\u8D25:', error);
+        return { success: false, message: '\u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E\u5931\u8D25: ' + error.message };
+    }
+}
+
+// \u83B7\u53D6\u5E76\u8BBE\u7F6E\u914D\u7F6E\u4FE1\u606F
+async function fetchAndSetConfig() {
+    const config = await fetch(buildApiUrl('/api/config', true)).then(response => response.json());
+    const hasAdminToken = config.hasAdminToken;
+    currentAdminToken = config.originalEnvVars?.ADMIN_TOKEN || '';
+    return config;
+}
+
+// \u68C0\u67E5\u5E76\u5904\u7406\u7BA1\u7406\u5458\u4EE4\u724C
+function checkAndHandleAdminToken() {
+    if (!checkAdminToken()) {
+        // \u7981\u7528\u7CFB\u7EDF\u914D\u7F6E\u6309\u94AE\u5E76\u6DFB\u52A0\u63D0\u793A
+        const envNavBtn = document.getElementById('env-nav-btn');
+        if (envNavBtn) {
+            envNavBtn.title = '\u8BF7\u5148\u914D\u7F6EADMIN_TOKEN\u5E76\u4F7F\u7528\u6B63\u786E\u7684admin token\u8BBF\u95EE\u4EE5\u542F\u7528\u7CFB\u7EDF\u7BA1\u7406\u529F\u80FD';
+        }
+    }
+}
+
+// \u83B7\u53D6\u914D\u7F6E\u9879\u7C7B\u578B\u7684\u663E\u793A\u6807\u7B7E
+function getEnvTypeLabel(type) {
+    return type === 'boolean' ? '\u5E03\u5C14' :
+           type === 'number' ? '\u6570\u5B57' :
+           type === 'select' ? '\u5355\u9009' :
+           type === 'combo' ? '\u53EF\u8F93\u5165\u5355\u9009' :
+           type === 'map' ? '\u6620\u5C04' :
+           type === 'multi-select' ? '\u591A\u9009' : '\u6587\u672C';
+}
+
+// \u6E32\u67D3\u503C\u8F93\u5165\u63A7\u4EF6
+function renderValueInput(item) {
+    const container = document.getElementById('value-input-container');
+    const type = item ? item.type : editingType;
+    const value = item ? item.value : '';
+    const currentKey = item ? item.key : editingKeyName;
+
+    if (type === 'boolean') {
+        // \u5E03\u5C14\u5F00\u5173
+        // \u5BF9\u4E8ELIKE_SWITCH\u53D8\u91CF\uFF0C\u9ED8\u8BA4\u503C\u8BBE\u4E3Atrue\uFF08\u5F00\u542F\u72B6\u6001\uFF09
+        let checked;
+        if (currentKey === 'LIKE_SWITCH' || currentKey === 'REMEMBER_LAST_SELECT') {
+            // \u5982\u679C\u503C\u4E3A\u7A7A\u6216\u672A\u5B9A\u4E49\uFF0CLIKE_SWITCH\u548CREMEMBER_LAST_SELECT\u9ED8\u8BA4\u4E3Atrue\uFF08\u5F00\u542F\uFF09
+            checked = value === 'true' || value === true || (value === '' || value === undefined || value === null);
+        } else {
+            checked = value === 'true' || value === true;
+        }
+        container.innerHTML = \`
+            <label>\u503C</label>
+            <div class="switch-container">
+                <label class="switch">
+                    <input type="checkbox" id="bool-value" \${checked ? 'checked' : ''}>
+                    <span class="slider"></span>
+                </label>
+                <span class="switch-label" id="bool-label">\${checked ? '\u542F\u7528' : '\u7981\u7528'}</span>
+            </div>
+        \`;
+
+        document.getElementById('bool-value').addEventListener('change', function(e) {
+            document.getElementById('bool-label').textContent = e.target.checked ? '\u542F\u7528' : '\u7981\u7528';
+        });
+
+    } else if (type === 'number') {
+        // \u6570\u5B57\u6EDA\u8F6E
+        const min = item && item.min !== undefined ? item.min : 1;
+        const max = item && item.max !== undefined ? item.max : 100;
+        const currentValue = value || min;
+
+        container.innerHTML = \`
+            <label>\u503C (\${min}-\${max})</label>
+            <div class="number-picker">
+                <div class="number-controls">
+                    <button type="button" class="number-btn" onclick="adjustNumber(1)">\${uiIcon('chevron-up')}</button>
+                    <button type="button" class="number-btn" onclick="adjustNumber(-1)">\${uiIcon('chevron-down')}</button>
+                </div>
+                <div class="number-display" id="num-value">\${escapeHtml(String(currentValue))}</div>
+            </div>
+            <div class="number-range">
+                <input type="range" id="num-slider" min="\${min}" max="\${max}" value="\${escapeHtml(String(currentValue))}"
+                       oninput="updateNumberDisplay(this.value)">
+            </div>
+        \`;
+
+    } else if (type === 'combo') {
+        const options = item && Array.isArray(item.options) ? item.options : [];
+        const stringValue = value == null ? '' : String(value);
+        container.innerHTML = \`
+            <label>\u503C</label>
+            <input type="text" id="text-value" list="combo-options" autocomplete="off"
+                   placeholder="\u9009\u62E9\u9884\u8BBE\u6216\u8F93\u5165\u5B57\u4F53\u540D" value="\${escapeHtml(stringValue)}">
+            <datalist id="combo-options">
+                \${options.map(option => \`<option value="\${escapeHtml(String(option))}"></option>\`).join('')}
+            </datalist>
+            <div class="form-help" style="margin: 8px 0 0;">\u53EF\u76F4\u63A5\u8F93\u5165\u64AD\u653E\u5668\u5DF2\u5B89\u88C5\u7684\u5B57\u4F53\u540D\u79F0</div>
+        \`;
+
+    } else if (type === 'select') {
+        // \u6807\u7B7E\u9009\u62E9
+        const options = item && item.options ? item.options : ['option1', 'option2', 'option3'];
+        const optionsInput = item ? '' : \`
+            <div class="form-group margin-bottom-15">
+                <label>\u53EF\u9009\u9879 (\u9017\u53F7\u5206\u9694)</label>
+                <input type="text" id="select-options" placeholder="\u4F8B\u5982: debug,info,warn,error"
+                       value="\${escapeHtml(options.join(','))}" onchange="updateTagOptions()">
+            </div>
+        \`; 
+
+        container.innerHTML = \`
+            \${optionsInput}
+            <label>\u9009\u62E9\u503C</label>
+            <div class="tag-selector" id="tag-selector">
+                \${options.map(opt => \`
+                    <div class="tag-option \${opt === value ? 'selected' : ''}"
+                         data-value="\${escapeHtml(String(opt))}" onclick="selectTag(this)">
+                        \${opt}
+                    </div>
+                \`).join('')}
+            </div>
+        \`;
+
+    } else if (type === 'multi-select') {
+        // \u591A\u9009\u6807\u7B7E\uFF08\u53EF\u62D6\u52A8\u6392\u5E8F\uFF09
+        const options = item && item.options ? item.options : ['option1', 'option2', 'option3', 'option4'];
+        // \u786E\u4FDDvalue\u662F\u5B57\u7B26\u4E32\u7C7B\u578B\u540E\u518D\u8FDB\u884Csplit\u64CD\u4F5C
+        const stringValue = typeof value === 'string' ? value : String(value || '');
+        // \u6392\u5E8F\u914D\u7F6E\u4E2D\u91CD\u590D\u9879\u6CA1\u6709\u8BED\u4E49\uFF0C\u6E32\u67D3\u65F6\u987A\u4FBF\u6E05\u7406\u5386\u53F2\u810F\u6570\u636E\u3002
+        const selectedValues = stringValue
+            ? [...new Set(stringValue.split(',').map(v => v.trim()).filter(v => v))]
+            : [];
+        
+        // \u68C0\u67E5\u662F\u5426\u4E3A SOURCE_ORDER\uFF0C\u5982\u679C\u662F\u5219\u4E0D\u663E\u793A\u5408\u5E76\u6A21\u5F0F
+        const shouldShowMergeMode = currentKey === 'MERGE_SOURCE_PAIRS' || currentKey === 'PLATFORM_ORDER';
+        
+        // \u6BCF\u6B21\u6E32\u67D3\u65F6\u91CD\u7F6E\u5408\u5E76\u6A21\u5F0F\u72B6\u6001
+        isMergeMode = false;
+        stagingTags = [];
+
+        const optionsInput = item ? '' : \`
+            <div class="form-group margin-bottom-15">
+                <label>\u53EF\u9009\u9879 (\u9017\u53F7\u5206\u9694)</label>
+                <input type="text" id="multi-options" placeholder="\u4F8B\u5982: auth,payment,analytics"
+                       value="\${escapeHtml(options.join(','))}" onchange="updateMultiOptions()">
+            </div>
+        \`; 
+
+        container.innerHTML = \`
+            \${optionsInput}
+            <label>\u5DF2\u9009\u62E9 (\u62D6\u52A8\u8C03\u6574\u987A\u5E8F)</label>
+            <div class="multi-select-container">
+                <div class="selected-tags \${selectedValues.length === 0 ? 'empty' : ''}" id="selected-tags">
+                    \${selectedValues.map(val => \`
+                        <div class="selected-tag" draggable="true" data-value="\${escapeHtml(String(val))}">
+                            <span class="tag-text">\${escapeHtml(String(val))}</span>
+                            <button type="button" class="remove-btn" onclick="removeSelectedTag(this)">\xD7</button>
+                        </div>
+                    \`).join('')}
+                </div>
+
+                \${shouldShowMergeMode ? \`
+                <div class="merge-mode-controls">
+                    <div class="merge-mode-btn" id="merge-mode-toggle" onclick="toggleMergeMode()">
+                        \${uiIcon('link')} \u5408\u5E76\u6A21\u5F0F
+                    </div>
+                    <div class="form-help" style="margin: 0; margin-left: 10px;">
+                        \u70B9\u51FB\u5F00\u542F/\u5173\u95ED\uFF0C\u5728\u6682\u5B58\u533A\u7EC4\u5408\u540E\u6DFB\u52A0\u3002
+                    </div>
+                </div>
+
+                <div class="staging-area" id="staging-area">
+                    <button type="button" class="confirm-merge-btn" onclick="confirmMergeGroup()" title="\u786E\u8BA4\u6DFB\u52A0\u8BE5\u7EC4">\${uiIcon('check')}</button>
+                </div>
+                \` : ''}
+
+                <label>\u53EF\u9009\u9879 (\u70B9\u51FB\u6DFB\u52A0)</label>
+                <div class="available-tags" id="available-tags">
+                    \${options.map(opt => {
+                        return \`
+                            <div class="available-tag"
+                                 data-value="\${escapeHtml(String(opt))}" onclick="addSelectedTag(this)">
+                                \${opt}
+                            </div>
+                        \`;
+                    }).join('')}
+                </div>
+            </div>
+
+            \${currentKey === 'MERGE_SOURCE_PAIRS' ? \`
+            <div style="margin-top: 8px; display: flex; justify-content: flex-end;">
+                \${renderRecentDataButton()}
+            </div>
+            \${renderRecentDataPanel()}
+            \` : ''}
+        \`;
+
+        // \u8BBE\u7F6E\u62D6\u52A8\u4E8B\u4EF6
+        // \u7ACB\u5373\u6267\u884C\u4E00\u6B21\u72B6\u6001\u68C0\u67E5\uFF0C\u786E\u4FDD\u5DF2\u9009\u9879\u53D8\u7070
+        setTimeout(updateTagStates, 0);
+        setupDragAndDrop();
+
+    } else if (type === 'map') {
+        // \u6620\u5C04\u8868\u7C7B\u578B
+        const options = previewState.categorizedVars[editingCategory]?.find(entry => entry.key === currentKey)?.options || item?.options || [];
+
+        container.innerHTML = \`
+            <label>\u6620\u5C04\u914D\u7F6E</label>
+            <textarea id="map-bulk-value" rows="6" placeholder="\u539F\u503C->\u6620\u5C04\u503C;\u539F\u503C2->\u6620\u5C04\u503C2">\${escapeHtml(value || '')}</textarea>
+            <button type="button" class="btn btn-secondary" onclick="parseBulkMapItems()">\${uiIcon('refresh-cw')} \u89E3\u6790\u5E76\u66F4\u65B0\u5217\u8868</button>
+            <div class="map-container" id="map-container" oninput="syncBulkMapValue()">
+                <div class="map-item-template" style="display: none;">
+                    <input type="text" class="map-input-left" placeholder="\${options.length ? '\u5267\u540D' : '\u539F\u59CB\u503C'}">
+                    <span class="map-separator">-></span>
+                    \${options.length ? \`<select class="map-input-right" aria-label="\u5339\u914D\u6765\u6E90">
+                        <option value="">\u9009\u62E9\u5339\u914D\u6765\u6E90</option>
+                        \${options.map(option => \`<option value="\${escapeHtml(option)}">\${escapeHtml(option)}</option>\`).join('')}
+                    </select>\` : '<input type="text" class="map-input-right" placeholder="\u6620\u5C04\u503C">'}
+                    <button type="button" class="btn btn-danger map-remove-btn" onclick="removeMapItem(this)">\u5220\u9664</button>
+                </div>
+            </div>
+            <div style="margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                <button type="button" class="btn btn-primary" onclick="addMapItem()">\${uiIcon('plus')} \u6DFB\u52A0\u6620\u5C04\u9879</button>
+                \${renderRecentDataButton('btn btn-primary')}
+            </div>
+            \${renderRecentDataPanel()}
+        \`;
+
+        parseBulkMapItems(true);
+
+    } else {
+        // \u6587\u672C\u8F93\u5165
+        const currentKey = editingKeyName;
+        const isBilibiliCookie = currentKey === 'BILIBILI_COOKIE';
+        const isAiApiKey = currentKey === 'AI_API_KEY';
+        const isDandanplayPassword = currentKey === 'DANDANPLAY_PASSWORD';
+        const isColorPool = currentKey === 'COLOR_POOL';
+        const isDanmuOffset = currentKey === 'DANMU_OFFSET';
+		const isCustomMergeRules = currentKey === 'CUSTOM_MERGE_RULES';
+        const isRemoteMappingUrl = currentKey === 'TITLE_MAPPING_TABLE_URL';
+        const offsetSources = item && item.sources ? item.sources : [];
+        const isTitleFilter = currentKey === 'ANIME_TITLE_FILTER' || currentKey === 'EPISODE_TITLE_FILTER' || currentKey === 'TITLE_NOISE_FILTER';
+        const recentDataBlock = isTitleFilter ? \`<div style="margin-top: 8px; display: flex; justify-content: flex-end;">\${renderRecentDataButton()}</div>\${renderRecentDataPanel()}\` : '';
+
+        if (isColorPool) {
+            // \u81EA\u5B9A\u4E49\u989C\u8272\u6C60\u4E13\u7528\u7F16\u8F91\u754C\u9762
+            const colors = parseColorPool(value);
+
+            container.innerHTML = \`
+                <label>\u989C\u8272\u6C60\u914D\u7F6E (CONVERT_COLOR \u4E3A color \u65F6\u751F\u6548)</label>
+                <div id="color-pool-display" class="color-pool-display">
+                    \${renderColorItems(colors)}
+                </div>
+                <div class="color-pool-picker">
+                    <div class="color-pool-picker-inner">
+                        <div id="color-wheel" class="color-wheel">
+                            <div class="color-wheel-center"></div>
+                            <div id="wheel-dot" class="color-wheel-dot" style="top: 2px; left: 53px; background: hsl(0,100%,50%);"></div>
+                        </div>
+                        <div class="color-pool-preview">
+                            <div id="color-preview-swatch" class="color-pool-preview-swatch" style="background: #ff0000;"></div>
+                            <span id="color-preview-hex" class="color-pool-preview-hex">#ff0000</span>
+                        </div>
+                        <div class="color-pool-lightness">
+                            <span>\u4EAE\u5EA6</span>
+                            <input type="range" id="color-lightness" min="10" max="100" value="50">
+                        </div>
+                        <div class="color-pool-actions">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="addColorToPool()">\u6DFB\u52A0\u5230\u989C\u8272\u6C60</button>
+                            <button type="button" class="btn btn-primary btn-sm" onclick="addRandomColorToPool()">\u968F\u673A\u6DFB\u52A0</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="color-pool-actions">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="showBatchColorDialog()">\u6279\u91CF\u6DFB\u52A0</button>
+                    <div class="spacer"></div>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="resetColorPool()">\u6062\u590D\u9ED8\u8BA4</button>
+                </div>
+                <textarea id="text-value" style="display: none;">\${escapeHtml(value || '')}</textarea>
+            \`;
+            setTimeout(initColorWheel, 0);
+        } else if (isDanmuOffset) {
+            // DANMU_OFFSET \u4E13\u7528\u7F16\u8F91\u754C\u9762
+            const rows = value && value.length > 50 ? Math.min(Math.max(Math.ceil(value.length / 50), 3), 10) : 3;
+            container.innerHTML = \`
+    

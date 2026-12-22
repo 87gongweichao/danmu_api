@@ -1,0 +1,465 @@
+8BF7\u6C42\u53C2\u6570</div>
+                    <pre>\${escapeHtml(JSON.stringify(params, null, 2))}</pre>
+                   </div>\`
+        : '';
+
+    // \u5982\u679C\u6CA1\u6709\u53C2\u6570\uFF0C\u7ED9\u65F6\u95F4\u6233\u6DFB\u52A0 no-params \u7C7B\u4EE5\u9690\u85CF\u865A\u7EBF
+    const timestampClass = hasParams ? 'record-timestamp' : 'record-timestamp no-params';
+
+    const requestId = record.requestId ? escapeHtml(record.requestId) : '';
+    const rowAttrs = requestId
+        ? ' is-clickable" data-request-id="' + requestId + '" onclick="openInterfaceDetail(this.dataset.requestId)"'
+        : '';
+    // \u6309\u94AE\u4E0D\u518D\u5355\u72EC\u7ED1\u5B9A\u4E8B\u4EF6\uFF0C\u70B9\u51FB\u5192\u6CE1\u5230\u6574\u884C\uFF0C\u907F\u514D\u91CD\u590D\u89E6\u53D1
+    const detailButton = requestId
+        ? '<button type="button" class="btn btn-sm btn-primary btn-detail">' + uiIcon('list') + ' \u67E5\u770B\u8BE6\u60C5</button>'
+        : '';
+
+    return \`
+            <div class="record-item\${rowAttrs}">
+                <div class="record-header">
+                    <div class="record-method">\${method}</div>
+                    \${statusHtml}
+                    <div class="record-interface">\${interfaceName}</div>
+                    <div class="record-ip">\${clientIp}</div>
+                    \${detailButton}
+                </div>
+                <div class="\${timestampClass}">\${uiIcon('clock')} \${timestamp}</div>
+                \${paramsHtml}
+            </div>\`;
+}
+
+async function renderRequestRecords() {
+    const recordsContainer = document.getElementById('request-records-list');
+    if (!recordsContainer) {
+        console.error('\u672A\u627E\u5230\u8BF7\u6C42\u8BB0\u5F55\u5BB9\u5668');
+        return;
+    }
+
+    try {
+        // \u4ECEAPI\u83B7\u53D6\u8BF7\u6C42\u8BB0\u5F55
+        const response = await fetch(buildApiUrl('/api/reqrecords'));
+        if (!response.ok) {
+            throw new Error('\u83B7\u53D6\u8BF7\u6C42\u8BB0\u5F55\u5931\u8D25');
+        }
+        
+        const data = await response.json();
+        const records = data.records;
+        const todayReqNum = data.todayReqNum;
+
+        // \u663E\u793A\u4ECA\u65E5\u8BF7\u6C42\u603B\u6570
+        const totalRequestsElement = document.getElementById('total-requests-today');
+        if (totalRequestsElement) {
+            totalRequestsElement.textContent = \`\u4ECA\u65E5\u8BF7\u6C42\u603B\u6570: \${todayReqNum}\`;
+        }
+
+        if (records.length === 0) {
+            recordsContainer.innerHTML = '<div class="no-records">\u6682\u65E0\u8BF7\u6C42\u8BB0\u5F55</div>';
+            return;
+        }
+
+        // \u751F\u6210\u8BB0\u5F55HTML
+        const recordsHtml = records.map(renderRecordRow).join('');
+
+        recordsContainer.innerHTML = recordsHtml;
+    } catch (error) {
+        console.error('\u83B7\u53D6\u8BF7\u6C42\u8BB0\u5F55\u65F6\u51FA\u9519:', error);
+        recordsContainer.innerHTML = '<div class="no-records">\u83B7\u53D6\u8BF7\u6C42\u8BB0\u5F55\u5931\u8D25: ' + escapeHtml(error.message) + '</div>';
+    }
+}
+
+// \u8BE6\u60C5\u5931\u8D25\u6001\uFF1A\u6B63\u6587\u53EA\u653E\u9519\u8BEF\u8BF4\u660E\uFF0C\u91CD\u8BD5\u6309\u94AE\u7531\u5F39\u7A97 footer \u7EDF\u4E00\u627F\u8F7D
+function renderInterfaceFailure(message) {
+    const content = document.getElementById('interface-detail-content');
+    const loading = document.getElementById('interface-detail-loading');
+    const footer = document.getElementById('interface-detail-footer');
+    content.innerHTML = '<div class="interface-detail-error">' + escapeHtml(message) + '</div>';
+    content.hidden = false;
+    loading.hidden = true;
+    if (footer) footer.hidden = false;
+}
+
+// \u6253\u5F00\u63A5\u53E3\u8BE6\u60C5\u5F39\u7A97\uFF1A\u62C9\u53D6\u5E76\u6E32\u67D3\u5355\u6761\u8BF7\u6C42\u7684\u603B\u89C8 / \u7ED3\u679C\u8BCA\u65AD / \u5904\u7406\u6D41\u6C34\u7EBF / \u914D\u7F6E\u8986\u76D6
+async function openInterfaceDetail(requestId) {
+    const modal = document.getElementById('interface-detail-modal');
+    const loading = document.getElementById('interface-detail-loading');
+    const content = document.getElementById('interface-detail-content');
+    const footer = document.getElementById('interface-detail-footer');
+    if (!modal) return;
+    const seq = ++interfaceDetailSeq;
+    interfaceDetailRequestId = requestId;
+    // \u6BCF\u6B21\u6253\u5F00\u56DE\u5230\u5168\u90E8\u914D\u7F6E\uFF0C\u907F\u514D\u6CBF\u7528\u4E0A\u4E00\u6761\u8BB0\u5F55\u7684\u7B5B\u9009\u53D6\u5230\u7A7A\u5217\u8868
+    interfaceConfigFilter = 'all';
+    loading.hidden = false;
+    content.hidden = true;
+    content.innerHTML = '';
+    if (footer) footer.hidden = true;
+    modal.classList.add('active');
+    modal.setAttribute('aria-hidden', 'false');
+    // \u4E0E\u5176\u5B83\u5F39\u7A97\u4E00\u81F4\u9501\u5B9A\u9875\u9762\u6EDA\u52A8\uFF0C\u907F\u514D\u6EDA\u52A8\u8BE6\u60C5\u65F6\u80CC\u666F\u9875\u9762\u8DDF\u7740\u79FB\u52A8
+    lockPageScroll();
+    modal.onclick = function (e) { if (e.target === modal) closeInterfaceDetail(); };
+    try {
+        const response = await fetch(buildApiUrl('/api/interface-detail/' + encodeURIComponent(requestId)));
+        if (!response.ok) {
+            const err = await response.json().catch(function () { return {}; });
+            // 404 \u8868\u793A\u8BB0\u5F55\u5DF2\u968F\u5BB9\u91CF\u6DD8\u6C70\uFF0C\u91CD\u8BD5\u4E0D\u53EF\u80FD\u6210\u529F\uFF0C\u76F4\u63A5\u7ED9\u51FA\u8BF4\u660E\u5E76\u9690\u85CF\u91CD\u8BD5\u6309\u94AE
+            if (response.status === 404) {
+                renderInterfaceFailure('\u8BE5\u8BF7\u6C42\u7684\u63A5\u53E3\u8BE6\u60C5\u5DF2\u968F\u8BB0\u5F55\u5BB9\u91CF\u6DD8\u6C70\uFF0C\u65E0\u6CD5\u67E5\u770B');
+                if (footer) footer.hidden = true;
+                return;
+            }
+            throw new Error(err.errorMessage || ('HTTP ' + response.status));
+        }
+        const data = await response.json();
+        if (seq !== interfaceDetailSeq) return;
+        renderInterfaceDetail(data.trace);
+    } catch (error) {
+        if (seq !== interfaceDetailSeq) return;
+        renderInterfaceFailure('\u52A0\u8F7D\u5931\u8D25\uFF1A' + error.message);
+    }
+}
+
+// \u5931\u8D25\u540E\u6309\u6700\u8FD1\u4E00\u6B21\u8BF7\u6C42 id \u91CD\u65B0\u52A0\u8F7D
+function retryInterfaceDetail() {
+    if (interfaceDetailRequestId) openInterfaceDetail(interfaceDetailRequestId);
+}
+
+// \u5173\u95ED\u63A5\u53E3\u8BE6\u60C5\u5F39\u7A97
+function closeInterfaceDetail() {
+    // \u5173\u95ED\u540E\u5728\u9014\u54CD\u5E94\u4E0D\u5F97\u518D\u56DE\u586B\u5185\u5BB9
+    interfaceDetailSeq++;
+    const modal = document.getElementById('interface-detail-modal');
+    if (modal) { modal.classList.remove('active'); modal.setAttribute('aria-hidden', 'true'); }
+    unlockPageScroll();
+}
+
+// \u6E32\u67D3\u63A5\u53E3\u8BE6\u60C5\uFF1A\u603B\u89C8 / \u7ED3\u679C\u8BCA\u65AD / \u5904\u7406\u6D41\u6C34\u7EBF / \u914D\u7F6E\u8986\u76D6
+function renderInterfaceDetail(trace) {
+    currentInterfaceTrace = trace || null;
+    const loading = document.getElementById('interface-detail-loading');
+    const content = document.getElementById('interface-detail-content');
+    if (!trace) {
+        renderInterfaceFailure('\u672A\u627E\u5230\u8BE5\u8BF7\u6C42\u7684\u63A5\u53E3\u8BE6\u60C5');
+        return;
+    }
+    const parts = [
+        renderInterfaceOverview(trace),
+        renderInterfaceDiagnosis(trace.diagnosis),
+        renderInterfaceSteps(trace.steps || []),
+        renderInterfaceConfigs(trace.configs || [])
+    ];
+    content.innerHTML = parts.join('');
+    content.hidden = false;
+    loading.hidden = true;
+    const footer = document.getElementById('interface-detail-footer');
+    if (footer) footer.hidden = true;
+}
+
+// \u603B\u89C8\uFF1A\u65B9\u6CD5 / \u63A5\u53E3 / \u8BF7\u6C42\u65F6\u95F4 / \u5BA2\u6237\u7AEF IP / \u8017\u65F6\u5206\u6BB5
+function renderInterfaceOverview(trace) {
+    const time = trace.timestamp ? new Date(trace.timestamp).toLocaleString('zh-CN') : '\u672A\u77E5';
+    const total = trace.totalMs != null ? trace.totalMs : 0;
+    const prepare = trace.prepareMs != null ? trace.prepareMs : 0;
+    const handler = trace.handlerMs != null ? trace.handlerMs : 0;
+    return '<div class="id-section"><h4 class="id-section-title">\u603B\u89C8</h4>' +
+        '<div class="id-overview-grid">' +
+        renderOverviewCell('\u65B9\u6CD5', trace.method) +
+        renderOverviewCell('\u72B6\u6001\u7801', trace.statusCode != null ? trace.statusCode : '\u672A\u8BB0\u5F55') +
+        renderOverviewCell('\u63A5\u53E3', (trace.path || '') + (trace.query || '')) +
+        renderOverviewCell('\u8BF7\u6C42\u65F6\u95F4', time) +
+        renderOverviewCell('\u5BA2\u6237\u7AEF IP', trace.clientIp) +
+        renderOverviewCell('\u603B\u8017\u65F6', total + ' ms') +
+        renderOverviewCell('\u51C6\u5907 / \u63A5\u53E3\u5904\u7406', prepare + ' ms / ' + handler + ' ms') +
+        '</div></div>';
+}
+
+function renderOverviewCell(label, value) {
+    return '<div class="id-overview-item"><span class="id-label">' + escapeHtml(label) + '</span><span class="id-value">' + escapeHtml(value) + '</span></div>';
+}
+
+// \u7ED3\u679C\u8BCA\u65AD\uFF1A\u5019\u9009\u6570\u91CF\u53D8\u5316\u94FE\u4E0E\u7ED3\u679C\u5F52\u96F6\u4F4D\u7F6E
+function renderInterfaceDiagnosis(diagnosis) {
+    if (!diagnosis) return '';
+    const chain = (diagnosis.chain || []).map(function (item) {
+        const cls = item.zero ? ' id-diagnosis-zero' : '';
+        // \u6B65\u9AA4\u5185\u90E8\u6709\u5904\u7406\u8FC7\u7A0B\u65F6\u5E76\u5217\u5C55\u793A\u5904\u7406\u524D\u6570\u91CF\uFF0C\u8BF4\u660E\u672C\u6B65\u6570\u91CF\u4E3A\u4F55\u4E0E\u4E0A\u4E00\u6B65\u4E0D\u540C
+        const countText = item.rawCount !== undefined && item.rawCount !== null
+            ? escapeHtml(item.rawCount) + '\u2192' + escapeHtml(item.count)
+            : escapeHtml(item.count);
+        return '<span class="id-diagnosis-node' + cls + '">' + escapeHtml(item.name) +
+            ' <b>' + countText + '</b></span>';
+    }).join('<span class="id-diagnosis-arrow">\u2192</span>');
+    const level = diagnosis.zeroStep ? ' id-diagnosis-empty' : '';
+    return '<div class="id-section"><h4 class="id-section-title">\u7ED3\u679C\u8BCA\u65AD</h4>' +
+        '<div class="id-diagnosis' + level + '">' +
+        '<div class="id-diagnosis-conclusion">' + escapeHtml(diagnosis.conclusion) + '</div>' +
+        (chain ? '<div class="id-diagnosis-chain">' + chain + '</div>' : '') +
+        '</div></div>';
+}
+
+const idConfigCategoryOrder = ['api', 'source', 'match', 'danmu', 'cache', 'system', 'runtime'];
+const idConfigCategoryMeta = {
+    api: { label: 'API \u914D\u7F6E' },
+    source: { label: '\u6E90\u914D\u7F6E' },
+    match: { label: '\u5339\u914D\u914D\u7F6E' },
+    danmu: { label: '\u5F39\u5E55\u914D\u7F6E' },
+    cache: { label: '\u7F13\u5B58\u914D\u7F6E' },
+    system: { label: '\u7CFB\u7EDF\u914D\u7F6E' },
+    runtime: { label: '\u8FD0\u884C\u73AF\u5883' }
+};
+
+// \u957F\u53D6\u503C\u6298\u53E0\u9608\u503C\u4E0E\u914D\u7F6E\u9884\u89C8\u4E00\u81F4
+const idValueCollapseLength = 180;
+
+// \u7ED3\u6784\u5316\u53D6\u503C\u7684\u5B57\u6BB5\u4E2D\u6587\u540D\uFF0C\u754C\u9762\u4EE5\u4E2D\u6587\u4E3A\u4E3B\u3001\u539F\u59CB\u952E\u540D\u4EE5\u6B21\u8981\u6837\u5F0F\u4FDD\u7559\u7ED9\u5F00\u53D1\u8005
+const idFieldLabels = {
+    legacyRequestTitle: '\u6E05\u7406\u524D\u5267\u540D', requestTitle: '\u7FFB\u8BD1\u524D\u5267\u540D',
+    // \u641C\u7D22\u4E0E\u5339\u914D
+    q: '\u641C\u7D22\u8BCD', keyword: '\u641C\u7D22\u8BCD', season: '\u5B63', episode: '\u96C6', year: '\u5E74\u4EFD', animeId: '\u5267\u96C6 ID',
+    fileName: '\u6587\u4EF6\u540D', sources: '\u68C0\u7D22\u6E90', rawCount: '\u539F\u59CB\u5019\u9009', removedBy: '\u5254\u9664',
+    filtersApplied: '\u542F\u7528\u7684\u8FC7\u6EE4', beforeCount: '\u8FC7\u6EE4\u524D\u6570\u91CF', filteredCount: '\u8FC7\u6EE4\u540E\u6570\u91CF',
+    cachedCount: '\u7F13\u5B58\u6761\u6570', hit: '\u547D\u4E2D', cacheKey: '\u7F13\u5B58\u952E', ttlMinutes: '\u6709\u6548\u671F\uFF08\u5206\u949F\uFF09',
+    finalCount: '\u6700\u7EC8\u6761\u6570', searchCacheWritten: '\u5DF2\u5199\u5165\u641C\u7D22\u7F13\u5B58', mergedCount: '\u5408\u5E76\u540E\u6761\u6570', crossSeasonApplied: '\u8DE8\u5B63\u6269\u5C55',
+    mappingHit: '\u6620\u5C04\u547D\u4E2D', candidate: '\u6620\u5C04\u7ED3\u679C', mappingApplied: '\u5E94\u7528\u6620\u5C04',
+    finalSubjectId: '\u6700\u7EC8\u5267\u96C6 ID', isMatched: '\u662F\u5426\u5339\u914D', matchCount: '\u5339\u914D\u6761\u6570', matchOrigin: '\u5339\u914D\u6765\u6E90', spilloverPath: '\u987A\u5EF6\u8DEF\u5F84',
+    matched: '\u662F\u5426\u5339\u914D', episodeId: '\u96C6 ID', startSeason: '\u8D77\u59CB\u5B63', endSeason: '\u7ED3\u675F\u5B63',
+    boundaryCount: '\u5B63\u8FB9\u754C\u6570',
+    // \u6620\u5C04\u89C4\u5219
+    title: '\u6807\u9898', matchedKey: '\u5339\u914D\u952E', origin: '\u89C4\u5219\u6765\u6E90', localRules: '\u672C\u673A\u89C4\u5219\u6570',
+    remoteRules: '\u8FDC\u7A0B\u89C4\u5219\u6570', platform: '\u5E73\u53F0', rule: '\u547D\u4E2D\u89C4\u5219', url: '\u5730\u5740', triedKeys: '\u5C1D\u8BD5\u8FC7\u7684\u952E',
+    titleMappingTable: '\u672C\u673A\u6620\u5C04\u89C4\u5219\u6570', titleMappingTableUrl: '\u8FDC\u7A0B\u6807\u9898\u6620\u5C04\u5730\u5740',
+    autoMatchMappingTableUrl: '\u8FDC\u7A0B\u5B63\u96C6\u6620\u5C04\u5730\u5740', useBangumiData: '\u4F7F\u7528 Bangumi Data',
+    titleToChinese: '\u6807\u9898\u8F6C\u4E2D\u6587', convertedTitle: '\u8F6C\u6362\u540E\u6807\u9898', queryTitle: 'TMDB \u67E5\u8BE2\u8BCD',
+    // \u5206\u96C6\u4E0E\u8BE6\u60C5
+    anime: '\u5267\u540D', animeTitle: '\u5267\u540D', requestedEpisode: '\u8BF7\u6C42\u96C6\u6570', searchedAnime: '\u641C\u7D22\u5230\u7684\u5267\u96C6\u6570', matchedEpisodeTitles: '\u547D\u4E2D\u96C6\u6807\u9898',
+    animeCount: '\u5267\u540D\u6570', episodeCount: '\u96C6\u6570', fromRequestStore: '\u6765\u81EA\u672C\u6B21\u8BF7\u6C42\u7F13\u5B58',
+    sourceKey: '\u6E90\u6807\u8BC6', linkCount: '\u94FE\u63A5\u6570',
+    // \u5F39\u5E55
+    commentId: '\u5F39\u5E55\u5E93 ID', episodeTitle: '\u96C6\u6807\u9898', resourceKey: '\u672C\u5730\u8D44\u6E90\u952E', found: '\u662F\u5426\u627E\u5230',
+    mergedLinks: '\u5408\u5E76\u94FE\u63A5', segment: '\u5206\u6BB5\u8BF7\u6C42', format: '\u8F93\u51FA\u683C\u5F0F', duration: '\u89C6\u9891\u65F6\u957F',
+    attachDuration: '\u9644\u5E26\u89C6\u9891\u65F6\u957F',
+    segmentStart: '\u7247\u6BB5\u8D77\u70B9\uFF08\u79D2\uFF09', segmentEnd: '\u7247\u6BB5\u7EC8\u70B9\uFF08\u79D2\uFF09',
+    linkOffset: '\u94FE\u63A5\u504F\u79FB', linkOffsetPercent: '\u94FE\u63A5\u504F\u79FB\u6309\u767E\u5206\u6BD4', ruleOffset: '\u89C4\u5219\u504F\u79FB', percent: '\u6309\u767E\u5206\u6BD4', matchedTitle: '\u53C2\u4E0E\u5339\u914D\u7684\u5267\u540D',
+    // \u5F39\u5E55\u5019\u9009\u4E0E\u6536\u85CF
+    keywords: '\u68C0\u7D22\u5173\u952E\u8BCD', candidateKeywords: '\u5019\u9009\u5173\u952E\u8BCD', candidateCount: '\u5019\u9009\u6570', candidateYears: '\u5019\u9009\u5E74\u4EFD', partialScan: '\u56E0\u7248\u672C\u6B67\u4E49\u505C\u6B62\u626B\u63CF',
+    favoriteName: '\u6536\u85CF\u540D', topScore: '\u6700\u9AD8\u5339\u914D\u5206',
+    favoriteSupported: '\u6536\u85CF\u529F\u80FD\u53EF\u7528', schedule: '\u5237\u65B0\u8BA1\u5212', refreshSchedule: '\u5DF2\u751F\u6548\u7684\u5237\u65B0\u8BA1\u5212',
+    \u5408\u5E76\u7EC4: '\u5408\u5E76\u7EC4', \u5355\u6E90\u4FDD\u7559: '\u5355\u6E90\u4FDD\u7559', \u7ED3\u679C: '\u7ED3\u679C', \u526F\u6E90: '\u526F\u6E90', \u8BF4\u660E: '\u8BF4\u660E',
+    // \u5176\u4ED6
+    count: '\u6570\u91CF', error: '\u9519\u8BEF', source: '\u6E90', removed: '\u5DF2\u5220\u9664'
+};
+
+// \u6B65\u9AA4\u72B6\u6001\u7684\u4E2D\u6587\u540D\uFF0C\u6837\u5F0F\u7C7B\u4ECD\u6CBF\u7528\u539F\u59CB\u72B6\u6001\u503C
+const idStepStatusLabels = {
+    ok: '\u6210\u529F', empty: '\u65E0\u7ED3\u679C', hit: '\u547D\u4E2D', miss: '\u672A\u547D\u4E2D', fail: '\u5931\u8D25', skip: '\u8DF3\u8FC7'
+};
+
+// \u7ED3\u6784\u5316\u53D6\u503C\u4E2D\u7684\u679A\u4E3E\u503C\u4E2D\u6587\u540D
+const idValueLabels = {
+    origin: { local: '\u672C\u673A\u89C4\u5219', remote: '\u8FDC\u7A0B\u89C4\u5219' }
+};
+
+// \u53D6\u503C\u4E3A\u9ED8\u8BA4\u5F62\u6001\u65F6\u89C6\u89C9\u5F31\u5316\uFF0C\u8BA9\u771F\u6B63\u6709\u5185\u5BB9\u7684\u5B57\u6BB5\u5728\u6210\u7EC4\u8F93\u51FA\u4E2D\u4F18\u5148\u88AB\u770B\u5230
+function isQuietFieldValue(value) {
+    if (value === null || value === undefined || value === '') return true;
+    if (value === false || value === 0) return true;
+    if (value === '\u672A\u8BBE\u7F6E' || value === '\u2014' || value === '\u5426') return true;
+    if (Array.isArray(value) && value.length === 0) return true;
+    if (typeof value === 'object' && Object.keys(value).length === 0) return true;
+    return false;
+}
+
+// \u5BF9\u8C61\u6309\u5B57\u6BB5\u9010\u9879\u6E32\u67D3\uFF1A\u4E2D\u6587\u540D\u4E3A\u4E3B\uFF0C\u539F\u59CB\u952E\u540D\u4E0E\u539F\u59CB\u679A\u4E3E\u503C\u4EE5\u6B21\u8981\u6837\u5F0F\u9644\u540E
+function renderDetailFields(obj) {
+    return Object.keys(obj).map(function (key) {
+        const label = idFieldLabels[key];
+        const value = obj[key];
+        const rawKey = label ? '<span class="id-raw">' + escapeHtml(key) + '</span>' : '';
+        const shown = renderFieldValue(key, value);
+        const quiet = isQuietFieldValue(value) ? ' is-quiet' : '';
+        return '<div class="id-field' + quiet + '">' +
+            '<span class="id-field-key">' + escapeHtml(label || key) + rawKey + '</span>' +
+            '<div class="id-field-value">' + shown + '</div></div>';
+    }).join('');
+}
+
+// \u5355\u5B57\u6BB5\u53D6\u503C\uFF1A\u679A\u4E3E\u6620\u5C04\u4E3A\u4E2D\u6587\u5E76\u4FDD\u7559\u539F\u59CB\u503C\uFF1B\u6570\u7EC4\u4E0E\u5BF9\u8C61\u9012\u5F52\u5C55\u5F00
+function renderFieldValue(key, value) {
+    if (value === null || value === undefined || value === '') {
+        return '<span class="id-field-empty">\u2014</span>';
+    }
+    if (typeof value === 'boolean') return value ? '\u662F' : '\u5426';
+    if (Array.isArray(value)) {
+        if (value.length === 0) return '<span class="id-field-empty">\u2014</span>';
+        return value.map(function (item) {
+            if (item && typeof item === 'object') return renderDetailFields(item);
+            return escapeHtml(String(item));
+        }).join('<span class="id-field-sep">\u3001</span>');
+    }
+    if (typeof value === 'object') return renderDetailFields(value);
+    const mapped = idValueLabels[key] && idValueLabels[key][value];
+    if (mapped) {
+        return escapeHtml(mapped) + '<span class="id-raw">' + escapeHtml(String(value)) + '</span>';
+    }
+    return escapeHtml(String(value));
+}
+
+// \u751F\u6210\u53EF\u6298\u53E0\u53D6\u503C\u4E0E\u5C55\u5F00\u6309\u94AE\uFF1B\u914D\u7F6E\u8986\u76D6\u3001\u6B65\u9AA4\u8F93\u5165\u8F93\u51FA\u3001\u914D\u7F6E\u751F\u6548\u8BB0\u5F55\u5171\u7528 togglePreviewValue
+function renderDetailValue(value, id) {
+    if (Array.isArray(value)) {
+        return '<div class="id-fields" id="' + escapeHtml(id) + '">' + renderFieldValue('', value) + '</div>';
+    }
+    if (value !== null && typeof value === 'object') {
+        return '<div class="id-fields" id="' + escapeHtml(id) + '">' + renderDetailFields(value) + '</div>';
+    }
+    const text = value === null || value === undefined ? '' : String(value);
+    const hasNewline = text.indexOf(String.fromCharCode(10)) !== -1;
+    const isLong = text.length > idValueCollapseLength || hasNewline;
+    const collapsed = isLong ? ' is-collapsed' : '';
+    const button = isLong
+        ? '<button type="button" class="preview-action-btn preview-expand-btn" onclick="togglePreviewValue(this)" aria-controls="' + escapeHtml(id) + '" aria-expanded="false">\u5C55\u5F00</button>'
+        : '';
+    // pre-wrap \u4F1A\u628A\u5BB9\u5668\u5BBD\u5EA6\u9020\u6210\u7684\u89C6\u89C9\u6298\u884C\u590D\u5236\u6210\u6362\u884C\uFF1B\u4EC5\u591A\u884C\u53D6\u503C\u4FDD\u7559 pre-wrap\uFF0C\u5355\u884C\u53D6\u503C\u590D\u5236\u65F6\u4FDD\u6301\u4E00\u884C
+    const wrap = hasNewline ? ' id-multiline' : '';
+    return '<code class="id-long-value' + collapsed + wrap + '" id="' + escapeHtml(id) + '">' + escapeHtml(text) + '</code>' + button;
+}
+
+// \u914D\u7F6E\u9879\u72B6\u6001\uFF1A\u5DF2\u8BFB\u53D6 / \u672A\u8BFB\u53D6\uFF0C\u5E76\u5728\u53EF\u5224\u5B9A\u65F6\u53E0\u52A0\u5DF2\u547D\u4E2D / \u672A\u547D\u4E2D
+function renderConfigBadges(c) {
+    const read = c.used
+        ? '<span class="id-badge id-badge-used">\u5DF2\u8BFB\u53D6</span>'
+        : '<span class="id-badge id-badge-unused">\u672A\u8BFB\u53D6</span>';
+    if (!c.used || typeof c.hit !== 'boolean') return read;
+    const verdict = c.hit
+        ? '<span class="id-badge id-badge-hit">\u5DF2\u547D\u4E2D</span>'
+        : '<span class="id-badge id-badge-miss">\u672A\u547D\u4E2D</span>';
+    return read + verdict;
+}
+
+// \u5207\u6362\u914D\u7F6E\u7B5B\u9009\uFF1A\u53EA\u6539\u53D8\u5C55\u793A\u8303\u56F4\uFF0C\u4E0D\u6539\u53D8\u6570\u636E
+function setInterfaceConfigFilter(filter) {
+    if (interfaceConfigFilter === filter) return;
+    interfaceConfigFilter = filter;
+    if (currentInterfaceTrace) renderInterfaceDetail(currentInterfaceTrace);
+}
+
+// \u914D\u7F6E\u8986\u76D6\uFF1A\u6309\u5206\u7C7B\u5206\u7EC4\u3001\u9ED8\u8BA4\u6298\u53E0\uFF0C\u9010\u9879\u5C55\u793A\u53D6\u503C / \u72B6\u6001 / \u88AB\u54EA\u4E00\u6B65\u8BFB\u53D6
+function renderInterfaceConfigs(configs) {
+    const all = configs || [];
+    const visible = all.filter(function (c) {
+        if (interfaceConfigFilter === 'used') return c.used;
+        if (interfaceConfigFilter === 'hit') return c.hit === true;
+        return true;
+    });
+    const groups = {};
+    visible.forEach(function (c) {
+        const category = c.category || 'system';
+        if (!groups[category]) groups[category] = [];
+        groups[category].push(c);
+    });
+    let seq = 0;
+    // \u5DF2\u77E5\u5206\u7C7B\u6309\u987A\u5E8F\u5728\u524D\uFF0C\u5176\u4F59\u5206\u7C7B\u6309\u5B57\u6BCD\u5E8F\u8FFD\u52A0\uFF0C\u907F\u514D\u914D\u7F6E\u76EE\u5F55\u4E2D\u7684\u5206\u7C7B\u672A\u5C55\u793A
+    const present = Object.keys(groups);
+    const ordered = idConfigCategoryOrder.filter(function (category) { return present.indexOf(category) !== -1; })
+        .concat(present.filter(function (category) { return idConfigCategoryOrder.indexOf(category) === -1; }).sort());
+    const sections = ordered.map(function (category) {
+        const meta = idConfigCategoryMeta[category] || { label: category };
+        const items = groups[category];
+        const usedCount = items.filter(function (c) { return c.used; }).length;
+        const hitCount = items.filter(function (c) { return c.hit === true; }).length;
+        const rows = items.map(function (c) {
+            const valueId = 'id-config-value-' + (seq++);
+            // \u751F\u6548\u6B65\u9AA4\u4F18\u5148\uFF1A\u5B83\u5BF9\u5E94\u6D41\u6C34\u7EBF\u91CC\u771F\u6B63\u4EA7\u751F\u53D8\u5316\u7684\u90A3\u4E00\u6B65
+            const stepName = c.effectStep || c.step;
+            const step = stepName
+                ? '<span class="id-config-step">' + escapeHtml(stepName) + '</span>'
+                : '<span class="id-config-step id-config-step-empty">\u2014</span>';
+            const description = c.description
+                ? '<div class="id-config-description">' + escapeHtml(c.description) + '</div>' : '';
+            return '<div class="id-config-row">' +
+                '<div class="id-config-name">' + escapeHtml(c.name) + '</div>' +
+                '<div class="id-config-value"><div class="id-config-value-box">' +
+                renderDetailValue(c.value, valueId) + '</div>' + description + '</div>' +
+                '<div class="id-config-used">' + renderConfigBadges(c) + '</div>' +
+                '<div class="id-config-step-cell">' + step + '</div>' +
+                '</div>';
+        }).join('');
+        return '<details class="id-config-group">' +
+            '<summary class="id-config-group-title">' + escapeHtml(meta.label) +
+            '<span class="id-config-group-count">' + items.length + ' \u9879 \xB7 \u8BFB\u53D6 ' + usedCount +
+            (hitCount > 0 ? ' \xB7 \u547D\u4E2D ' + hitCount : '') + '</span></summary>' +
+            '<div class="id-config-list">' + rows + '</div></details>';
+    }).join('');
+    const total = all.length;
+    const usedCount = all.filter(function (c) { return c.used; }).length;
+    const hitCount = all.filter(function (c) { return c.hit === true; }).length;
+    const filterButton = function (key, label, count) {
+        const active = interfaceConfigFilter === key ? ' is-active' : '';
+        return '<button type="button" class="id-filter-btn' + active + '"'
+            + ' data-config-filter="' + key + '"'
+            + ' onclick="setInterfaceConfigFilter(this.dataset.configFilter)">'
+            + label + ' ' + count + '</button>';
+    };
+    const filters = '<div class="id-config-filters">' +
+        filterButton('all', '\u5168\u90E8', total) +
+        filterButton('used', '\u4EC5\u5DF2\u8BFB\u53D6', usedCount) +
+        filterButton('hit', '\u4EC5\u5DF2\u547D\u4E2D', hitCount) +
+        '</div>';
+    const emptyHint = visible.length === 0
+        ? '<div class="id-config-empty">\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u914D\u7F6E\u9879\uFF0C\u5207\u6362\u4E3A\u300C\u5168\u90E8\u300D\u67E5\u770B\u3002</div>' : '';
+    return '<div class="id-section"><h4 class="id-section-title">\u914D\u7F6E\u8986\u76D6\uFF08' + total + ' \u9879\uFF0C\u672C\u6B21\u8BFB\u53D6 ' + usedCount + ' \u9879\uFF09</h4>' +
+        '<div class="id-config-hint">\u6309\u5206\u7C7B\u6298\u53E0\u5C55\u793A\uFF1A\u5DF2\u8BFB\u53D6\u8868\u793A\u672C\u6B21\u8BF7\u6C42\u8BFB\u53D6\u8FC7\u8BE5\u914D\u7F6E\uFF0C\u5DF2\u547D\u4E2D / \u672A\u547D\u4E2D\u8868\u793A\u5B83\u662F\u5426\u771F\u6B63\u6539\u53D8\u4E86\u5904\u7406\u7ED3\u679C\u3002</div>' +
+        filters + emptyHint + sections + '</div>';
+}
+
+// \u5904\u7406\u6D41\u6C34\u7EBF\uFF1A\u6B65\u9AA4\u65F6\u95F4\u7EBF\uFF0C\u542B\u72B6\u6001 / \u539F\u56E0 / \u8F93\u5165 / \u8F93\u51FA / \u914D\u7F6E\u751F\u6548\u8BB0\u5F55 / \u9519\u8BEF\uFF0C\u6162\u6B65\u9AA4\u9AD8\u4EAE
+function renderInterfaceSteps(steps) {
+    if (steps.length === 0) {
+        return '<div class="id-section"><h4 class="id-section-title">\u5904\u7406\u6D41\u6C34\u7EBF</h4>' +
+            '<div class="id-no-steps">\u8BE5\u8BF7\u6C42\u672A\u8BB0\u5F55\u5230\u5904\u7406\u6B65\u9AA4\uFF08\u53EF\u80FD\u4E3A\u9875\u9762\u6216\u9759\u6001\u8D44\u6E90\u8BF7\u6C42\uFF09\u3002</div></div>';
+    }
+    let maxMs = 0;
+    steps.forEach(function (s) { if ((s.ms || 0) > maxMs) maxMs = s.ms || 0; });
+    // \u6309\u6267\u884C\u987A\u5E8F\u5E73\u94FA\u5C55\u793A\uFF1A\u63A5\u53E3\u6D41\u7A0B\u662F\u7EBF\u6027\u7684\uFF08\u5982\u5148\u641C\u7D22\u540E\u5339\u914D\uFF09\uFF0C\u5E8F\u53F7\u5373\u771F\u5B9E\u5148\u540E
+    const rows = steps.map(function (s, index) {
+        const status = s.status || 'ok';
+        const statusText = idStepStatusLabels[status] || status;
+        const statusBadge = '<span class="id-step-status id-step-status-' + escapeHtml(status) + '">' + escapeHtml(statusText) + '</span>';
+        const reason = s.reason ? '<div class="id-step-reason">' + escapeHtml(s.reason) + '</div>' : '';
+        const slow = maxMs > 0 && (s.ms || 0) >= maxMs ? ' id-step-slow' : '';
+        const inputs = renderKvBlock('\u8F93\u5165', s.inputs, 'id-kv-' + index + '-in-');
+        const outputs = renderKvBlock('\u8F93\u51FA', s.outputs, 'id-kv-' + index + '-out-');
+        const table = s.table ? renderChangeTable(s.table) : '';
+        const changes = renderConfigChanges(s.changes, index);
+        const error = s.error ? '<div class="id-step-error">\u9519\u8BEF\uFF1A' + escapeHtml(String(s.error)) + '</div>' : '';
+        // \u5DE6\u4FA7\u8F68\u9053\uFF1A\u5E8F\u53F7 + \u8FDE\u63A5\u7EBF\uFF0C\u6700\u540E\u4E00\u6B65\u4E0D\u753B\u7EBF
+        const rail = '<div class="id-step-rail">' +
+            '<span class="id-step-index id-step-status-' + escapeHtml(status) + '">' + (index + 1) + '</span>' +
+            (index === steps.length - 1 ? '' : '<span class="id-step-line"></span>') + '</div>';
+        return '<div class="id-step">' + rail +
+            '<div class="id-step-card' + slow + '">' +
+            '<div class="id-step-head">' +
+            '<span class="id-step-name">' + escapeHtml(s.name) + '</span>' +
+            statusBadge +
+            '<span class="id-step-ms">' + (s.ms || 0) + ' ms</span>' +
+            '</div>' + reason + inputs + outputs + table + changes + error + '</div></div>';
+    }).join('');
+    return '<div class="id-section"><h4 class="id-section-title">\u5904\u7406\u6D41\u6C34\u7EBF</h4>' +
+        '<div class="id-config-hint">\u5404\u6B65\u9AA4\u8017\u65F6\u4E3A\u8BE5\u6B65\u9AA4\u81EA\u8EAB\u8017\u65F6\uFF0C\u5185\u90E8\u89E6\u53D1\u7684\u5176\u4ED6\u6B65\u9AA4\u5355\u72EC\u5217\u51FA\uFF0C\u76F8\u52A0\u7EA6\u7B49\u4E8E\u603B\u8017\u65F6\u3002</div>' +
+        '<div class="id-steps">' + rows + '</div></div>';
+}
+
+// \u6E32\u67D3\u4E00\u7EC4\u5E26\u6807\u9898\u7684\u8F93\u5165/\u8F93\u51FA\u952E\u503C\u5BF9\uFF0C\u5B57\u6BB5\u884C\u4E0E\u914D\u7F6E\u751F\u6548\u8BB0\u5F55\u5171\u7528\u540C\u4E00\u6E32\u67D3\u51FD\u6570
+// prefix \u4FDD\u8BC1\u540C\u4E00\u5F39\u7A97\u5185\u7684\u5143\u7D20 id \u552F\u4E00
+function renderKvBlock(title, obj, prefix) {
+    if (obj === undefined || obj === null) return '';
+    if (typeof obj === 'object' && Object.keys(obj).length === 0) return '';
+    return '<div class="id-kv-block"><div class="id-kv-block-title">' + escapeHtml(title) + '</div>' +
+        renderDetailValue(obj, prefix + 'root') + '</div>';
+}
+
+// \u6E32\u67D3\u914D\u7F6E\u751F\u6548\u8BB0\u5F55\uFF1A\u7ED3\u8BBA\u6458\u8981\u3001\u5904\u7406\u524D\u540E\u53D6\u503C / \u7ED3\u6784\u5316\u8868\u683C\u3001\u4FDD\u7559\u4E0E\u5254\u9664\u5019\u9009\u9879
+function renderConfigChanges(changes, stepIndex) {
+    if (!changes || changes.length === 0) return '';
+    // \u540C\u4E00\u6B65\u9AA4\u91CC\u65E2\u6709\u7EDF\u8

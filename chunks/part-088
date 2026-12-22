@@ -1,0 +1,647 @@
+danmuTestState.currentDuration
+        };
+        downloadDanmuBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), safeTitle + '.json');
+        return true;
+    }
+    if (format === 'xml') {
+        const items = danmuTestState.allComments.map(comment =>
+            '<d p="' + escapeDanmuXml(comment.p || '', true) + '">' + escapeDanmuXml(comment.m || '', false) + '</d>'
+        ).join('');
+        const xml = '<?xml version="1.0" encoding="UTF-8"?><i>' + items + '</i>';
+        downloadDanmuBlob(new Blob([xml], { type: 'application/xml;charset=utf-8' }), safeTitle + '.xml');
+        return true;
+    }
+    return false;
+}
+
+async function exportDanmu() {
+    const id = danmuTestState.currentEpisodeId;
+    if (!id) { customAlert('\u65E0\u5F39\u5E55\u6570\u636E\u53EF\u5BFC\u51FA'); return; }
+
+    const formatEl = document.getElementById('danmu-export-format');
+    const format = (formatEl && formatEl.value) || 'json';
+
+    const title = danmuTestState.currentTitle || ('danmu_' + id);
+    // \u6E05\u7406\u6587\u4EF6\u540D\u4E2D\u7684\u975E\u6CD5\u5B57\u7B26
+    const safeTitle = title.replace(/[\\\\/:*?"<>|]/g, '_');
+
+    addLog('\u5BFC\u51FA\u5F39\u5E55 ' + format + '...', 'info');
+    try {
+        if (danmuTestState.currentCollectionEpisodeCount > 1 && exportLoadedCollection(format, safeTitle)) {
+            addLog('\u5BFC\u51FA\u5408\u96C6\u5F39\u5E55 ' + format + ' \u6210\u529F\uFF08\u590D\u7528\u5DF2\u4E0B\u8F7D\u6570\u636E\uFF09', 'success');
+            return;
+        }
+        const resp = await fetch(buildApiUrl('/api/v2/comment/' + id + '?format=' + encodeURIComponent(format)));
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+        const contentType = (resp.headers && resp.headers.get ? (resp.headers.get('content-type') || '') : '').toLowerCase();
+        if (format === 'ass' && contentType.split(';')[0].trim() !== 'text/x-ssa') {
+            throw new Error('\u540E\u7AEF\u672A\u8FD4\u56DE ASS \u5B57\u5E55');
+        }
+        const blob = contentType.includes('json')
+            ? new Blob([JSON.stringify(await resp.json(), null, 2)], { type: 'application/json' })
+            : new Blob([await resp.arrayBuffer()], { type: contentType || 'application/octet-stream' });
+        downloadDanmuBlob(blob, safeTitle + '.' + format);
+        addLog('\u5BFC\u51FA\u5F39\u5E55 ' + format + ' \u6210\u529F', 'success');
+    } catch (e) {
+        customAlert('\u5BFC\u51FA\u5931\u8D25: ' + e.message);
+        addLog('\u5BFC\u51FA\u5931\u8D25: ' + e.message, 'error');
+    }
+}
+
+// =====================
+// \u5F39\u5E55\u7EDF\u8BA1
+// =====================
+function renderDanmuStats(data, elapsed, title, durationSeconds, filterCounts) {
+    const comments = data.comments;
+    const count = comments.length;
+
+    const maxTime = getEffectiveDuration(comments, durationSeconds);
+
+    // \u5E73\u5747\u5BC6\u5EA6
+    const durationMin = maxTime / 60;
+    const avgDensity = durationMin > 0 ? (count / durationMin).toFixed(1) : '0';
+
+    // \u9AD8\u80FD\u65F6\u523B\uFF1A\u627E\u5BC6\u5EA6\u6700\u9AD8\u768430\u79D2\u533A\u95F4
+    const segLen = 30;
+    const segCount = Math.ceil(maxTime / segLen) || 1;
+    const segs = new Array(segCount).fill(0);
+    comments.forEach(c => {
+        const t = c.t !== undefined ? c.t : parseDanmuTime(c.p);
+        if (t > maxTime) return; // \u8DF3\u8FC7\u5F02\u5E38\u65F6\u95F4\u70B9
+        const idx = Math.min(Math.floor(t / segLen), segCount - 1);
+        segs[idx]++;
+    });
+    let hotIdx = 0;
+    for (let i = 1; i < segs.length; i++) {
+        if (segs[i] > segs[hotIdx]) hotIdx = i;
+    }
+    const hotStart = hotIdx * segLen;
+    const hotMoment = formatDuration(hotStart) + ' - ' + formatDuration(hotStart + segLen);
+
+    const coloredCount = comments.reduce((sum, comment) => {
+        if (!comment || !comment.p) return sum;
+        const color = parseInt(String(comment.p).split(',')[2], 10);
+        return Number.isFinite(color) && color !== 16777215 ? sum + 1 : sum;
+    }, 0);
+    const coloredRatio = count > 0 ? ((coloredCount / count) * 100).toFixed(1) + '%' : '--';
+
+    const container = document.getElementById('danmu-stats');
+    container.innerHTML =
+        '<div class="danmu-stats-title">' + escapeHtml(title) + '</div>' +
+        '<div class="danmu-stats-grid">' +
+            '<div class="danmu-stat-card"><div class="stat-value">' + count + '</div><div class="stat-label">\u5F39\u5E55\u6570</div></div>' +
+            '<div class="danmu-stat-card"><div class="stat-value">' + formatDuration(maxTime) + '</div><div class="stat-label">\u65F6\u957F</div></div>' +
+            '<div class="danmu-stat-card"><div class="stat-value">' + hotMoment + '</div><div class="stat-label">\u9AD8\u80FD\u65F6\u523B</div></div>' +
+            '<div class="danmu-stat-card"><div class="stat-value">' + avgDensity + ' \u6761/\u5206</div><div class="stat-label">\u5E73\u5747\u5BC6\u5EA6</div></div>' +
+            '<div class="danmu-stat-card"><div class="stat-value">' + elapsed + 's</div><div class="stat-label">\u8BF7\u6C42\u8017\u65F6</div></div>' +
+            '<div class="danmu-stat-card"><div class="stat-value">' + coloredRatio + '</div><div class="stat-label">\u5F69\u8272\u5360\u6BD4</div></div>' +
+        '</div>';
+}
+
+// =====================
+// \u5F39\u5E55\u70ED\u529B\u56FE
+// =====================
+function renderDanmuHeatmap(comments, durationSeconds) {
+    const container = document.getElementById('danmu-heatmap');
+    const maxTime = getEffectiveDuration(comments, durationSeconds);
+    if (maxTime === 0) { container.innerHTML = '<p class="danmu-empty-text">\u65E0\u6570\u636E</p>'; return; }
+
+    const barCount = Math.min(60, Math.max(20, Math.ceil(maxTime / 30)));
+    const segLen = maxTime / barCount;
+    const segs = new Array(barCount).fill(0);
+    comments.forEach(c => {
+        const t = c.t !== undefined ? c.t : parseDanmuTime(c.p);
+        if (t > maxTime) return; // \u8DF3\u8FC7\u5F02\u5E38\u65F6\u95F4\u70B9
+        const idx = Math.min(Math.floor(t / segLen), barCount - 1);
+        segs[idx]++;
+    });
+
+    const maxSeg = Math.max(...segs, 1);
+    let html = '<div class="danmu-heatmap-interactive">';
+    html += '<div class="heatmap-bars">';
+    for (let i = 0; i < barCount; i++) {
+        const pct = Math.max(2, (segs[i] / maxSeg) * 100);
+        const intensity = segs[i] / maxSeg;
+        // \u4ECE\u84DD\u5230\u7EA2\u7684\u6E10\u53D8
+        const r = Math.round(66 + intensity * 189);
+        const g = Math.round(126 - intensity * 80);
+        const b = Math.round(234 - intensity * 180);
+        const start = i * segLen;
+        const end = Math.min((i + 1) * segLen, maxTime);
+        const timeLabel = formatDuration(start) + ' - ' + formatDuration(end);
+        html += '<div class="heatmap-bar" data-index="' + i + '" data-count="' + segs[i] + '" style="--heatmap-height:' + pct + '%;--heatmap-color:rgb(' + r + ',' + g + ',' + b + ');" aria-label="' + timeLabel + ' | ' + segs[i] + '\u6761\u5F39\u5E55"></div>';
+    }
+    html += '</div>';
+    html += '<div class="danmu-heatmap-indicator"></div><div class="danmu-heatmap-tooltip"></div>';
+    html += '</div>';
+    html += '<div class="heatmap-axis"><span>00:00</span><span>' + formatDuration(maxTime / 2) + '</span><span>' + formatDuration(maxTime) + '</span></div>';
+    container.innerHTML = html;
+    bindDanmuHeatmapScrub(container, segs, segLen, maxTime);
+}
+
+function bindDanmuHeatmapScrub(container, segs, segLen, maxTime) {
+    const interactive = container.querySelector('.danmu-heatmap-interactive');
+    const bars = container.querySelector('.heatmap-bars');
+    const tooltip = container.querySelector('.danmu-heatmap-tooltip');
+    const indicator = container.querySelector('.danmu-heatmap-indicator');
+    if (!interactive || !bars || !tooltip || !indicator) return;
+
+    let rafId = null;
+    let latestEvent = null;
+    const scheduleUpdate = event => {
+        latestEvent = event;
+        if (rafId) return;
+        rafId = requestAnimationFrame(() => {
+            rafId = null;
+            if (!latestEvent) return;
+            updateDanmuHeatmapTooltip(latestEvent, interactive, bars, tooltip, indicator, segs, segLen, maxTime);
+        });
+    };
+
+    const hideTooltip = () => hideDanmuHeatmapTooltip(bars, tooltip, indicator, () => {
+        if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        latestEvent = null;
+    });
+
+    interactive.addEventListener('pointermove', scheduleUpdate, { passive: true });
+    interactive.addEventListener('pointerdown', scheduleUpdate, { passive: true });
+    interactive.addEventListener('pointerup', hideTooltip, { passive: true });
+    interactive.addEventListener('pointercancel', hideTooltip, { passive: true });
+    interactive.addEventListener('pointerleave', hideTooltip);
+}
+
+function hideDanmuHeatmapTooltip(bars, tooltip, indicator, beforeHide) {
+    if (beforeHide) beforeHide();
+    tooltip.classList.remove('active');
+    indicator.classList.remove('active');
+    const activeBar = bars.querySelector('.heatmap-bar.active');
+    if (activeBar) activeBar.classList.remove('active');
+}
+
+function updateDanmuHeatmapTooltip(event, interactive, bars, tooltip, indicator, segs, segLen, maxTime) {
+    if (!event) return;
+    const rect = bars.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const index = Math.max(0, Math.min(segs.length - 1, Math.floor(ratio * segs.length)));
+    const start = index * segLen;
+    const end = Math.min((index + 1) * segLen, maxTime);
+    const leftPct = ((index + 0.5) / segs.length) * 100;
+
+    const activeBar = bars.querySelector('.heatmap-bar.active');
+    if (activeBar) activeBar.classList.remove('active');
+    const currentBar = bars.querySelector('.heatmap-bar[data-index="' + index + '"]');
+    if (currentBar) currentBar.classList.add('active');
+
+    tooltip.innerHTML = '<strong>' + segs[index] + '</strong><span>\u6761\u5F39\u5E55</span><em>' + formatDuration(start) + ' - ' + formatDuration(end) + '</em>';
+    tooltip.classList.add('active');
+    indicator.classList.add('active');
+
+    const clampedLeft = clampHeatmapTooltipLeft(interactive, tooltip, leftPct);
+    tooltip.style.left = clampedLeft + 'px';
+    indicator.style.left = leftPct + '%';
+}
+
+function clampHeatmapTooltipLeft(interactive, tooltip, leftPct) {
+    const width = interactive.clientWidth || 0;
+    const tooltipWidth = tooltip.offsetWidth || 0;
+    const padding = 8;
+    const rawLeft = (leftPct / 100) * width;
+    const minLeft = (tooltipWidth / 2) + padding;
+    const maxLeft = width - (tooltipWidth / 2) - padding;
+    if (width <= tooltipWidth + padding * 2) return width / 2;
+    return Math.max(minLeft, Math.min(maxLeft, rawLeft));
+}
+
+function getDanmuFilterCounts(comments) {
+    const counts = { all: comments.length, scroll: 0, top: 0, bottom: 0 };
+    comments.forEach(c => {
+        const mode = parseDanmuMode(c.p);
+        if (mode === 5) counts.top++;
+        else if (mode === 4) counts.bottom++;
+        else counts.scroll++;
+    });
+    return counts;
+}
+
+function renderDanmuFilterTabs(counts) {
+    const items = [
+        { key: 'all', label: '\u5168\u90E8' },
+        { key: 'scroll', label: '\u6EDA\u52A8' },
+        { key: 'top', label: '\u9876\u90E8' },
+        { key: 'bottom', label: '\u5E95\u90E8' }
+    ];
+    let html = '<div class="danmu-filter-tabs">';
+    items.forEach(item => {
+        const active = item.key === 'all' ? ' active' : '';
+        html += '<button class="danmu-filter-tab' + active + '" data-count="' + counts[item.key] + '" onclick="filterDanmuList(\\'' + item.key + '\\', event)">' + item.label + '<span class="danmu-filter-count">' + counts[item.key] + '</span></button>';
+    });
+    html += '</div>';
+    return html;
+}
+
+// =====================
+// \u5F39\u5E55\u5217\u8868\u8FC7\u6EE4\u4E0E\u61D2\u52A0\u8F7D
+// =====================
+function applyDanmuFilter() {
+    const filter = danmuTestState.currentFilter;
+    let filteredComments;
+    if (filter === 'all') {
+        filteredComments = danmuTestState.allComments;
+    } else {
+        const modeMap = { scroll: 1, top: 5, bottom: 4 };
+        const targetMode = modeMap[filter];
+        filteredComments = danmuTestState.allComments.filter(c => {
+            const mode = parseDanmuMode(c.p);
+            if (filter === 'scroll') return mode !== 4 && mode !== 5;
+            return mode === targetMode;
+        });
+    }
+
+    const keywords = String(danmuTestState.currentSearchQuery || '')
+        .trim()
+        .toLocaleLowerCase()
+        .split(/\\s+/)
+        .filter(Boolean);
+    if (keywords.length > 0) {
+        filteredComments = filteredComments.filter(comment => {
+            const content = String((comment && comment.m) || '').toLocaleLowerCase();
+            return keywords.every(keyword => content.includes(keyword));
+        });
+    }
+
+    danmuTestState.filteredComments = filteredComments;
+    danmuTestState.displayedCount = 0;
+    const status = document.getElementById('danmu-search-status');
+    if (status) {
+        status.textContent = keywords.length > 0 ? filteredComments.length + ' \u6761\u5339\u914D' : '';
+    }
+}
+
+function handleDanmuSearch(event) {
+    const value = event && event.target ? event.target.value : '';
+    danmuTestState.currentSearchQuery = value;
+    const clearButton = document.getElementById('danmu-search-clear');
+    if (clearButton) clearButton.hidden = !value;
+    applyDanmuFilter();
+    renderDanmuList();
+}
+
+function clearDanmuSearch() {
+    const input = document.getElementById('danmu-search-input');
+    const clearButton = document.getElementById('danmu-search-clear');
+    if (input) input.value = '';
+    if (clearButton) clearButton.hidden = true;
+    danmuTestState.currentSearchQuery = '';
+    applyDanmuFilter();
+    renderDanmuList();
+    if (input) input.focus();
+}
+
+function filterDanmuList(type, event) {
+    document.querySelectorAll('.danmu-filter-tab').forEach(btn => btn.classList.remove('active'));
+    const tab = event.currentTarget || event.target.closest('.danmu-filter-tab');
+    if (tab) tab.classList.add('active');
+    danmuTestState.currentFilter = type;
+    applyDanmuFilter();
+    renderDanmuList();
+}
+
+function renderDanmuList() {
+    const list = danmuTestState.filteredComments;
+    const end = Math.min(danmuTestState.displayedCount + danmuTestState.pageSize, list.length);
+    let html = '';
+
+    for (let i = danmuTestState.displayedCount; i < end; i++) {
+        const c = list[i];
+        const time = c.t !== undefined ? c.t : parseDanmuTime(c.p);
+        const mode = parseDanmuMode(c.p);
+        const color = parseDanmuColor(c.p);
+        const hexColor = decColorToHex(color);
+        const modeLabel = getModeLabel(mode);
+
+        html += '<div class="danmu-item">' +
+            '<span class="danmu-time">' + formatDuration(time) + '</span>' +
+            '<span class="danmu-color-dot" style="--danmu-color-dot:' + hexColor + ';" title="' + hexColor + '"></span>' +
+            '<span class="danmu-mode-tag danmu-mode-' + (mode === 5 ? 'top' : mode === 4 ? 'bottom' : 'scroll') + '">' + modeLabel + '</span>' +
+            '<span class="danmu-text">' + escapeHtml(c.m) + '</span>' +
+            '</div>';
+    }
+
+    const container = document.getElementById('danmu-list');
+    if (danmuTestState.displayedCount === 0) {
+        const emptyText = danmuTestState.currentSearchQuery.trim() ? '\u672A\u627E\u5230\u5339\u914D\u7684\u5F39\u5E55' : '\u65E0\u5F39\u5E55\u6570\u636E';
+        container.innerHTML = html || '<p class="danmu-empty-text danmu-empty-list">' + emptyText + '</p>';
+    } else {
+        container.insertAdjacentHTML('beforeend', html);
+    }
+    danmuTestState.displayedCount = end;
+
+    // \u63A7\u5236\u52A0\u8F7D\u66F4\u591A\u6309\u94AE
+    const loadMoreBtn = document.getElementById('danmu-load-more');
+    if (end < list.length) {
+        loadMoreBtn.style.display = 'block';
+        loadMoreBtn.textContent = '\u52A0\u8F7D\u66F4\u591A (' + end + '/' + list.length + ')';
+    } else {
+        loadMoreBtn.style.display = 'none';
+    }
+}
+
+function loadMoreDanmu() {
+    renderDanmuList();
+}
+`;h();p();m();var awe=`
+// \u63A8\u9001\u5F39\u5E55\u529F\u80FD\u76F8\u5173
+
+// \u4ECE\u73AF\u5883\u53D8\u91CF\u83B7\u53D6\u9ED8\u8BA4\u63A8\u9001\u5730\u5740
+function getDefaultPushUrl(config) {
+    const pushUrl = config.originalEnvVars?.DANMU_PUSH_URL || '';
+    return pushUrl.trim();
+}
+
+// \u8BBE\u7F6E\u9ED8\u8BA4\u63A8\u9001\u5730\u5740
+function setDefaultPushUrl(config) {
+    const defaultPushUrl = getDefaultPushUrl(config);
+    if (defaultPushUrl) {
+        const pushUrlInput = document.getElementById('push-url');
+        if (pushUrlInput && !pushUrlInput.value) {
+            pushUrlInput.value = defaultPushUrl;
+        }
+    }
+}
+
+// \u521D\u59CB\u5316\u63A8\u9001\u5F39\u5E55\u754C\u9762
+function initPushDanmuInterface() {
+    const searchKeywordInput = document.getElementById('push-search-keyword');
+    if (searchKeywordInput) {
+        // \u6DFB\u52A0\u56DE\u8F66\u952E\u641C\u7D22\u4E8B\u4EF6\u76D1\u542C
+        searchKeywordInput.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') {
+                searchAnimeForPush();
+            }
+        });
+    }
+}
+
+// \u641C\u7D22\u52A8\u6F2B\u7528\u4E8E\u63A8\u9001
+function searchAnimeForPush() {
+    const keyword = document.getElementById('push-search-keyword').value.trim();
+    const pushUrl = document.getElementById('push-url').value.trim();
+    const searchBtn = document.querySelector('#push-section .btn-primary');
+    
+    if (!keyword) {
+        customAlert('\u8BF7\u8F93\u5165\u641C\u7D22\u5173\u952E\u5B57');
+        return;
+    }
+    
+    // \u641C\u7D22\u65F6\u4E0D\u518D\u6821\u9A8CpushUrl\u662F\u5426\u4E3A\u7A7A\uFF0C\u53EA\u5728\u63A8\u9001\u65F6\u6821\u9A8C
+    
+    // \u6DFB\u52A0\u52A0\u8F7D\u72B6\u6001
+    const originalText = searchBtn.textContent;
+    searchBtn.innerHTML = '<span class="loading-spinner-small"></span>';
+    searchBtn.disabled = true;
+    
+    // \u6784\u5EFA\u641C\u7D22API\u8BF7\u6C42URL
+    const searchUrl = buildApiUrl('/api/v2/search/anime?keyword=' + encodeURIComponent(keyword));
+    
+    addLog(\`\u5F00\u59CB\u641C\u7D22\u52A8\u6F2B: \${keyword}\`, 'info');
+    
+    // \u53D1\u9001\u641C\u7D22\u8BF7\u6C42
+    fetch(searchUrl)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(\`HTTP error! status: \${response.status}\`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success && data.animes.length > 0) {
+                displayAnimeListForPush(data.animes, pushUrl);
+            } else {
+                document.getElementById('push-anime-list').style.display = 'none';
+                document.getElementById('push-episode-list').style.display = 'none';
+                customAlert('\u672A\u627E\u5230\u76F8\u5173\u52A8\u6F2B');
+                addLog('\u672A\u627E\u5230\u76F8\u5173\u52A8\u6F2B', 'warn');
+            }
+        })
+        .catch(error => {
+            console.error('\u641C\u7D22\u52A8\u6F2B\u5931\u8D25:', error);
+            customAlert('\u641C\u7D22\u52A8\u6F2B\u5931\u8D25: ' + error.message);
+            addLog('\u641C\u7D22\u52A8\u6F2B\u5931\u8D25: ' + error.message, 'error');
+        })
+        .finally(() => {
+            // \u6062\u590D\u6309\u94AE\u72B6\u6001
+            searchBtn.innerHTML = originalText;
+            searchBtn.disabled = false;
+        });
+}
+
+// \u5C55\u793A\u52A8\u6F2B\u5217\u8868\u7528\u4E8E\u63A8\u9001
+function displayAnimeListForPush(animes, pushUrl) {
+    const container = document.getElementById('push-anime-list');
+    let html = '<h3>\u641C\u7D22\u7ED3\u679C</h3><div class="anime-grid">';
+
+    const safePushUrl = escapeHtml(pushUrl);
+    animes.forEach(anime => {
+        const imageUrl = anime.imageUrl || 'https://placehold.co/150x200?text=No+Image';
+        html += \`
+            <div class="anime-item" data-push-url="\${safePushUrl}" onclick="getBangumiForPush(\${escapeHtml(String(anime.animeId))}, this.dataset.pushUrl)">
+                <img src="\${escapeHtml(imageUrl)}" alt="\${escapeHtml(anime.animeTitle)}" referrerpolicy="no-referrer" class="anime-item-img" onerror="applyAnimeCoverFallback(this)">
+                <h4 class="anime-title">\${escapeHtml(anime.animeTitle)} - \u5171\${escapeHtml(String(anime.episodeCount))}\u96C6</h4>
+            </div>
+        \`; 
+    });
+    
+    html += '</div>';
+    container.innerHTML = html;
+    container.style.display = 'block';
+    
+    addLog(\`\u663E\u793A \${animes.length} \u4E2A\u52A8\u6F2B\u7ED3\u679C\`, 'info');
+}
+
+// \u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u7528\u4E8E\u63A8\u9001
+function getBangumiForPush(animeId, pushUrl) {
+    const bangumiUrl = buildApiUrl('/api/v2/bangumi/' + animeId);
+    
+    addLog(\`\u83B7\u53D6\u756A\u5267\u8BE6\u60C5: \${animeId}\`, 'info');
+    
+    fetch(bangumiUrl)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(\`HTTP error! status: \${response.status}\`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success && data.bangumi && data.bangumi.episodes) {
+                displayEpisodeListForPush(data.bangumi.animeTitle, data.bangumi.episodes, pushUrl);
+            } else {
+                customAlert('\u8BE5\u52A8\u6F2B\u6682\u65E0\u5267\u96C6\u4FE1\u606F');
+                addLog('\u8BE5\u52A8\u6F2B\u6682\u65E0\u5267\u96C6\u4FE1\u606F', 'warn');
+            }
+        })
+        .catch(error => {
+            console.error('\u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u5931\u8D25:', error);
+            customAlert('\u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u5931\u8D25: ' + error.message);
+            addLog('\u83B7\u53D6\u756A\u5267\u8BE6\u60C5\u5931\u8D25: ' + error.message, 'error');
+        });
+}
+
+// \u5C55\u793A\u5267\u96C6\u5217\u8868\u7528\u4E8E\u63A8\u9001
+function displayEpisodeListForPush(animeTitle, episodes, pushUrl) {
+    const container = document.getElementById('push-episode-list');
+    let html = \`<h3>\u5267\u96C6\u5217\u8868</h3><h4 class="text-yellow-gold">\${escapeHtml(animeTitle)}</h4>\`;
+    
+    // \u6DFB\u52A0\u8DF3\u8F6C\u5230\u6307\u5B9A\u96C6\u6570\u7684\u529F\u80FD
+    html += \`
+    <div class="jump-to-episode">
+        <span>\u8DF3\u8F6C\u5230\u7B2C</span>
+        <input type="number" id="jump-episode-input-push" class="jump-episode-input" placeholder="\u8F93\u5165\u96C6\u6570" min="1">
+        <span>\u96C6</span>
+        <button class="btn btn-primary btn-sm jump-episode-btn" onclick="jumpToEpisodeForPushDanmu()">\u8DF3\u8F6C</button>
+        <span class="jump-episode-total">\u5171\${episodes.length}\u96C6</span>
+    </div>\`;
+    
+    html += '<div class="episode-list-container">';
+    
+    episodes.forEach(episode => {
+        // \u751F\u6210\u5F39\u5E55URL
+        const commentUrl = window.location.origin + buildApiUrl('/api/v2/comment/' + episode.episodeId + '?format=xml');
+        const episodeLabel = episode.episodeTitle || '\u7B2C' + episode.episodeNumber + '\u96C6';
+        html += \`
+            <div class="episode-item" id="episode-item-push-\${escapeHtml(String(episode.episodeNumber))}">
+                <div class="episode-item-content">
+                    <strong>\u7B2C\${escapeHtml(String(episode.episodeNumber))}\u96C6</strong> - \${escapeHtml(episode.episodeTitle || '\u65E0\u6807\u9898')}
+                </div>
+                <button class="btn btn-success btn-sm episode-push-btn" data-push-url="\${escapeHtml(pushUrl)}" data-comment-url="\${escapeHtml(commentUrl)}" data-episode-title="\${escapeHtml(episodeLabel)}" onclick="pushDanmu(this.dataset.pushUrl, this.dataset.commentUrl, this.dataset.episodeTitle)">\u63A8\u9001</button>
+            </div>
+        \`; 
+    });
+    
+    html += '</div>';
+    container.innerHTML = html;
+    container.style.display = 'block';
+    
+    addLog(\`\u663E\u793A \${episodes.length} \u4E2A\u5267\u96C6\`, 'info');
+    
+    // \u81EA\u52A8\u6EDA\u52A8\u5230\u5267\u96C6\u5217\u8868\u5904
+    setTimeout(() => {
+        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 10);
+}
+
+// \u8DF3\u8F6C\u5230\u6307\u5B9A\u96C6\u6570\uFF08\u63A8\u9001\u5F39\u5E55\u7248\uFF09
+function jumpToEpisodeForPushDanmu() {
+    const episodeInput = document.getElementById('jump-episode-input-push');
+    const episodeNumber = parseInt(episodeInput.value);
+    
+    if (!episodeNumber || episodeNumber <= 0) {
+        customAlert('\u8BF7\u8F93\u5165\u6709\u6548\u7684\u96C6\u6570\uFF08\u6B63\u6574\u6570\uFF09');
+        return;
+    }
+    
+    // \u67E5\u627E\u5BF9\u5E94\u96C6\u6570\u7684\u5143\u7D20
+    const episodeElement = document.getElementById('episode-item-push-' + episodeNumber);
+    if (episodeElement) {
+        // \u6EDA\u52A8\u5230\u6307\u5B9A\u5143\u7D20\u4F4D\u7F6E
+        episodeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // \u6DFB\u52A0\u9AD8\u4EAE\u6548\u679C\u4EE5\u4FBF\u8BC6\u522B
+        episodeElement.style.backgroundColor = '#fff3cd'; // \u9EC4\u8272\u80CC\u666F\u9AD8\u4EAE
+        setTimeout(() => {
+            episodeElement.style.backgroundColor = ''; // \u6062\u590D\u539F\u8272
+        }, 2000);
+    } else {
+        customAlert('\u627E\u4E0D\u5230\u7B2C' + episodeNumber + '\u96C6');
+    }
+}
+
+// \u63A8\u9001\u5F39\u5E55
+async function pushDanmu(pushUrl, commentUrl, episodeTitle) {
+    // \u83B7\u53D6\u63A8\u9001\u6309\u94AE\u5143\u7D20
+    const pushButton = event.target; // \u901A\u8FC7\u4E8B\u4EF6\u5BF9\u8C61\u83B7\u53D6\u5F53\u524D\u70B9\u51FB\u7684\u6309\u94AE
+
+    // \u6821\u9A8C\u63A8\u9001\u5730\u5740\u662F\u5426\u4E3A\u7A7A
+    if (!pushUrl || pushUrl.trim() === '') {
+        customAlert('\u8BF7\u8F93\u5165\u63A8\u9001\u5730\u5740');
+        if (pushButton) {
+            pushButton.innerHTML = '\u63A8\u9001';
+            pushButton.disabled = false;
+        }
+        return;
+    }
+
+    if (pushButton) {
+        const originalText = pushButton.innerHTML;
+        pushButton.innerHTML = '<span class="loading-spinner-small"></span>';
+        pushButton.disabled = true;
+    }
+
+    try {       
+        // \u5411\u63A8\u9001\u5730\u5740\u53D1\u9001\u5F39\u5E55\u6570\u636E
+        const pushResponse = await fetch(pushUrl + encodeURIComponent(commentUrl), {
+            method: 'GET',
+            mode: 'no-cors', // \u7531\u4E8E\u8DE8\u57DF\u9650\u5236\uFF0C\u4F7F\u7528no-cors\u6A21\u5F0F
+        });
+
+        customAlert('\u5F39\u5E55\u63A8\u9001\u6210\u529F\uFF01' + episodeTitle);
+        addLog('\u5F39\u5E55\u63A8\u9001\u6210\u529F - ' + episodeTitle, 'success');
+    } catch (error) {
+        console.error('\u63A8\u9001\u5F39\u5E55\u5931\u8D25:', error);
+        customAlert('\u63A8\u9001\u5F39\u5E55\u5931\u8D25: ' + error.message);
+        addLog('\u63A8\u9001\u5F39\u5E55\u5931\u8D25: ' + error.message, 'error');
+    } finally {
+        // \u6062\u590D\u6309\u94AE\u72B6\u6001
+        if (pushButton) {
+            pushButton.innerHTML = '\u63A8\u9001';
+            pushButton.disabled = false;
+        }
+    }
+}
+`;h();p();m();var lwe=`
+// \u8BF7\u6C42\u8BB0\u5F55\u76F8\u5173\u529F\u80FD
+// \u8BE6\u60C5\u8BF7\u6C42\u5E8F\u53F7\uFF1A\u8FDE\u7EED\u6253\u5F00\u591A\u6761\u8BB0\u5F55\u65F6\uFF0C\u53EA\u6E32\u67D3\u6700\u540E\u4E00\u6B21\u8BF7\u6C42\u7684\u7ED3\u679C\uFF0C\u907F\u514D\u6162\u54CD\u5E94\u8986\u76D6\u65B0\u5185\u5BB9
+let interfaceDetailSeq = 0;
+
+// \u6700\u8FD1\u4E00\u6B21\u6253\u5F00\u7684\u8BF7\u6C42 id\uFF0C\u4F9B\u5931\u8D25\u540E\u91CD\u8BD5
+let interfaceDetailRequestId = '';
+
+// \u6700\u8FD1\u4E00\u6B21\u6E32\u67D3\u7684\u8BE6\u60C5\uFF0C\u914D\u7F6E\u7B5B\u9009\u5207\u6362\u65F6\u6309\u540C\u4E00\u4EFD\u6570\u636E\u91CD\u6E32\u67D3
+let currentInterfaceTrace = null;
+
+// \u914D\u7F6E\u8986\u76D6\u533A\u7B5B\u9009\uFF1Aall \u5168\u90E8\u3001used \u4EC5\u5DF2\u8BFB\u53D6\u3001hit \u4EC5\u5DF2\u547D\u4E2D
+let interfaceConfigFilter = 'all';
+
+// \u63A5\u53E3\u8DEF\u5F84\u53EF\u80FD\u542B\u975E\u6CD5 percent \u7F16\u7801\uFF0C\u89E3\u7801\u5931\u8D25\u65F6\u6309\u539F\u6587\u5C55\u793A
+function safeDecodePath(path) {
+    const raw = String(path || '');
+    try {
+        return decodeURIComponent(raw);
+    } catch (error) {
+        return raw;
+    }
+}
+
+// \u5355\u6761\u8BF7\u6C42\u8BB0\u5F55\uFF1A\u63A5\u53E3\u3001\u65B9\u6CD5\u3001IP\u3001\u65F6\u95F4\u4E0E\u53C2\u6570\uFF0C\u5E26\u8BE6\u60C5\u5165\u53E3
+function renderRecordRow(record) {
+    // \u63A5\u53E3\u8DEF\u5F84\u3001IP \u4E0E\u8BF7\u6C42\u53C2\u6570\u6765\u81EA\u5BA2\u6237\u7AEF\u8F93\u5165\uFF0C\u6E32\u67D3\u524D\u5FC5\u987B\u8F6C\u4E49\uFF0C\u907F\u514D\u8BF7\u6C42\u8BB0\u5F55\u9875\u6267\u884C\u6CE8\u5165\u5185\u5BB9
+    const interfaceName = escapeHtml(safeDecodePath(record.interface)) || '\u672A\u77E5\u63A5\u53E3';
+    const params = record.params || {};
+    const timestamp = record.timestamp ? new Date(record.timestamp).toLocaleString('zh-CN') : '\u672A\u77E5\u65F6\u95F4';
+    const method = escapeHtml(record.method || 'GET');
+    const clientIp = escapeHtml(record.clientIp || '\u672A\u77E5IP');
+    // \u72B6\u6001\u7801\u5206\u7EC4\u7740\u8272\uFF1A2xx \u6210\u529F\u30013xx \u91CD\u5B9A\u5411\u3001\u5176\u4F59\u6309\u5931\u8D25\u5904\u7406\uFF0C\u4FBF\u4E8E\u5728\u5217\u8868\u4E2D\u5FEB\u901F\u5B9A\u4F4D\u5F02\u5E38\u8BF7\u6C42
+    const statusCode = Number(record.statusCode) || 0;
+    const statusClass = statusCode >= 400 ? ' is-error' : statusCode >= 300 ? ' is-redirect' : '';
+    const statusHtml = statusCode
+        ? '<div class="record-status' + statusClass + '">' + statusCode + '</div>'
+        : '<div class="record-status is-pending">\u2014</div>';
+
+    // \u683C\u5F0F\u5316\u53C2\u6570\u663E\u793A
+    const hasParams = Object.keys(params).length > 0;
+    const paramsHtml = hasParams
+        ? \`<div class="record-params">
+                    <div class="record-params-title">\${uiIcon('braces')} \u

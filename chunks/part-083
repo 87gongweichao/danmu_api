@@ -1,0 +1,623 @@
+ant-baseline='middle'%3E%E6%9A%82%E6%97%A0%E5%B0%81%E9%9D%A2%3C/text%3E%3C/svg%3E";
+}
+
+// \u914D\u7F6E\u9879\u6309\u58F0\u660E\u987A\u5E8F\u6392\u5217\uFF0C\u672A\u5728\u58F0\u660E\u8868\u4E2D\u7684\u53D8\u91CF\u6309\u539F\u59CB\u987A\u5E8F\u8FFD\u52A0\uFF0C\u663E\u793A\u987A\u5E8F\u4E0E\u914D\u7F6E\u8BFB\u53D6\u987A\u5E8F\u65E0\u5173
+function orderEnvKeysByDeclaration(originalKeys, declaredKeys) {
+  const declared = declaredKeys.filter(key => originalKeys.includes(key));
+  const extras = originalKeys.filter(key => !declaredKeys.includes(key));
+  return declared.concat(extras);
+}
+
+// \u6309\u58F0\u660E\u987A\u5E8F\u628A\u73AF\u5883\u53D8\u91CF\u5F52\u5165\u5206\u7C7B\uFF0C\u4F9B\u7CFB\u7EDF\u8BBE\u7F6E\u9875\u6309\u5206\u7C7B\u6E32\u67D3
+function groupEnvVarsByCategory(originalEnvVars, envVarConfig) {
+  const categorized = {};
+  const declaredKeys = Object.keys(envVarConfig || {});
+  orderEnvKeysByDeclaration(Object.keys(originalEnvVars), declaredKeys).forEach(key => {
+    const varConfig = envVarConfig?.[key] || { category: 'system', type: 'text', description: '\u672A\u5206\u7C7B\u914D\u7F6E\u9879' };
+    const category = varConfig.category || 'system';
+    if (!categorized[category]) categorized[category] = [];
+    categorized[category].push({
+      key: key,
+      value: originalEnvVars[key],
+      description: varConfig.description || '',
+      type: varConfig.type || 'text',
+      min: varConfig.min,
+      max: varConfig.max,
+      options: varConfig.options || [],
+      sources: varConfig.sources || null
+    });
+  });
+  return categorized;
+}
+
+// \u4ECEAPI\u52A0\u8F7D\u771F\u5B9E\u73AF\u5883\u53D8\u91CF\u6570\u636E
+function loadEnvVariables() {
+    // \u4ECEAPI\u83B7\u53D6\u771F\u5B9E\u914D\u7F6E\u6570\u636E
+    fetch(buildApiUrl('/api/config', true))
+        .then(response => response.json())
+        .then(config => {
+            // \u4ECE\u914D\u7F6E\u4E2D\u83B7\u53D6admin token
+            currentAdminToken = config.originalEnvVars?.ADMIN_TOKEN || '';
+            updateLocalDanmuPermission(config);
+
+            originalToken = config.originalEnvVars?.TOKEN || '';
+            
+            // \u4F7F\u7528\u4ECEAPI\u83B7\u53D6\u7684\u539F\u59CB\u73AF\u5883\u53D8\u91CF\uFF0C\u7528\u4E8E\u7CFB\u7EDF\u8BBE\u7F6E
+            const originalEnvVars = config.originalEnvVars || {};
+            // \u6D4F\u89C8\u5668\u504F\u597D\u8986\u76D6\u90E8\u7F72\u73AF\u5883\u53D8\u91CF\uFF1B\u4E91\u51FD\u6570\u66F4\u65B0\u53D8\u91CF\u901A\u5E38\u8981\u7B49\u91CD\u65B0\u90E8\u7F72\u540E\u624D\u4F1A\u8FDB\u5165\u65B0\u5B9E\u4F8B\u3002
+            applyTheme(getStoredTheme() || originalEnvVars.UI_THEME || document.body.dataset.theme || 'lavender');
+            // \u6062\u590D\u72EC\u7ACB\u7684\u6DF1\u6D45\u8272\u504F\u597D\uFF1A\u5DF2\u5B58\u50A8 > \u7CFB\u7EDF\u504F\u597D > \u9ED8\u8BA4\u6D45\u8272
+            if (!document.body.dataset.colorScheme) {
+                var scheme = getStoredColorScheme();
+                if (!scheme) {
+                    scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                }
+                document.body.dataset.colorScheme = scheme;
+                document.documentElement.dataset.colorScheme = scheme;
+            }
+            updateColorSchemeToggle();
+            // \u7528\u6237\u672A\u624B\u52A8\u9009\u62E9\u65F6\uFF0C\u8DDF\u968F\u7CFB\u7EDF\u6DF1\u6D45\u8272\u53D8\u66F4
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (e) {
+                if (!getStoredColorScheme()) {
+                    transitionToColorScheme(e.matches ? 'dark' : 'light', false);
+                }
+            });
+
+            // \u91CD\u65B0\u7EC4\u7EC7\u6570\u636E\u7ED3\u6784\u4EE5\u9002\u914D\u73B0\u6709UI
+            envVariables = groupEnvVarsByCategory(originalEnvVars, config.envVarConfig);
+            
+            // \u6E32\u67D3\u73AF\u5883\u53D8\u91CF\u5217\u8868
+            renderEnvList();
+        })
+        .catch(error => {
+            console.error('Failed to load env variables:', error);
+        });
+}
+
+// \u66F4\u65B0API\u7AEF\u70B9\u4FE1\u606F
+function updateApiEndpoint() {
+  return fetch(buildApiUrl('/api/config', true))
+    .then(response => {
+        // \u68C0\u67E5ContentType\uFF0C\u5982\u679C\u662FHTML\u8BF4\u660E\u53EF\u80FD\u662F404\u9875\u9762\u6216\u53CD\u4EE3\u9519\u8BEF\u9875\u9762
+        const contentType = response.headers.get("content-type");
+        if (contentType && contentType.indexOf("application/json") === -1) {
+             throw new Error("Received HTML instead of JSON. Possible 404 or Proxy Error.");
+        }
+        if (!response.ok) {
+            throw new Error(\`HTTP error! status: \${response.status}\`);
+        }
+        return response.json();
+    })
+    .then(config => {
+      let _reverseProxy = customBaseUrl; // \u4F7F\u7528\u5168\u5C40\u914D\u7F6E
+
+      // \u83B7\u53D6\u5F53\u524D\u9875\u9762\u7684\u534F\u8BAE\u3001\u4E3B\u673A\u548C\u7AEF\u53E3
+      const protocol = window.location.protocol;
+      const host = window.location.host;
+      const token = config.originalEnvVars?.TOKEN || '87654321'; // \u9ED8\u8BA4token\u503C
+      const adminToken = config.originalEnvVars?.ADMIN_TOKEN;
+
+      // \u83B7\u53D6URL\u8DEF\u5F84\u5E76\u63D0\u53D6token
+      let urlPath = window.location.pathname;
+      if(_reverseProxy) {
+          try {
+              let proxyPath = _reverseProxy.startsWith('http') 
+                  ? new URL(_reverseProxy).pathname 
+                  : _reverseProxy;
+              
+              if (proxyPath.endsWith('/')) {
+                  proxyPath = proxyPath.slice(0, -1);
+              }
+              if(proxyPath && urlPath.startsWith(proxyPath)) {
+                  urlPath = urlPath.substring(proxyPath.length);
+              }
+          } catch(e) { /* ignore */ }
+      }
+
+      const pathParts = urlPath.split('/').filter(part => part !== '');
+      const urlToken = pathParts.length > 0 ? pathParts[0] : '';
+      let apiToken = '********';
+      
+      // \u5224\u65AD\u662F\u5426\u4F7F\u7528\u9ED8\u8BA4token
+      if (token === '87654321') {
+        // \u5982\u679C\u662F\u9ED8\u8BA4token\uFF0C\u5219\u663E\u793A\u771F\u5B9Etoken
+        apiToken = token;
+      } else {
+        // \u5982\u679C\u4E0D\u662F\u9ED8\u8BA4token\uFF0C\u5219\u68C0\u67E5URL\u4E2D\u7684token\u662F\u5426\u5339\u914D\uFF0C\u5339\u914D\u5219\u663E\u793A\u771F\u5B9Etoken\uFF0C\u5426\u5219\u663E\u793A\u661F\u53F7
+        if (urlToken === token || (adminToken !== "" && urlToken === adminToken)) {
+          apiToken = token; // \u66F4\u65B0\u5168\u5C40token\u53D8\u91CF
+        }
+      }
+      
+      // \u6784\u9020API\u7AEF\u70B9URL
+      let baseUrlStr;
+      if (_reverseProxy) {
+          // \u5982\u679C\u914D\u7F6E\u4E86\u53CD\u4EE3\uFF0C\u4E14\u662F\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u5219\u8865\u5168\u534F\u8BAE\u548C\u4E3B\u673A\uFF0C\u786E\u4FDD\u663E\u793A\u4E3A\u7EDD\u5BF9\u8DEF\u5F84
+          baseUrlStr = _reverseProxy.startsWith('http') 
+              ? _reverseProxy 
+              : (protocol + '//' + host + _reverseProxy);
+      } else {
+          baseUrlStr = protocol + '//' + host;
+      }
+
+      // \u786E\u4FDD baseUrlStr \u4E0D\u4EE5\u659C\u6760\u7ED3\u5C3E
+      let cleanBaseUrl = baseUrlStr;
+      if (cleanBaseUrl.endsWith('/')) {
+          cleanBaseUrl = cleanBaseUrl.slice(0, -1);
+      }
+      const apiEndpoint = cleanBaseUrl + '/' + apiToken;
+      
+      const apiEndpointElement = document.getElementById('api-endpoint');
+      if (apiEndpointElement) {
+        apiEndpointElement.textContent = apiEndpoint;
+      }
+      return config; // \u8FD4\u56DE\u914D\u7F6E\u4FE1\u606F\uFF0C\u4EE5\u4FBF\u94FE\u5F0F\u8C03\u7528
+    })
+    .catch(error => {
+      console.error('\u83B7\u53D6\u914D\u7F6E\u4FE1\u606F\u5931\u8D25:', error);
+      // \u51FA\u9519\u65F6\u663E\u793A\u9ED8\u8BA4\u503C
+      const protocol = window.location.protocol;
+      const host = window.location.host;
+      let _reverseProxy = customBaseUrl;
+      
+      // \u6784\u9020\u663E\u793A\u7528\u7684BaseUrl
+      let baseUrlStr;
+      if (_reverseProxy) {
+          baseUrlStr = _reverseProxy.startsWith('http') 
+              ? _reverseProxy 
+              : (protocol + '//' + host + _reverseProxy);
+      } else {
+          baseUrlStr = protocol + '//' + host;
+      }
+
+      let cleanBaseUrl = baseUrlStr;
+      if (cleanBaseUrl.endsWith('/')) {
+          cleanBaseUrl = cleanBaseUrl.slice(0, -1);
+      }
+      const apiEndpoint = cleanBaseUrl + '/********';
+      
+      const apiEndpointElement = document.getElementById('api-endpoint');
+      if (apiEndpointElement) {
+        apiEndpointElement.textContent = apiEndpoint;
+      }
+      
+      // \u5982\u679C\u662F\u56E0\u4E3A\u53CD\u4EE3\u5BFC\u81F4\u7684\u95EE\u9898\uFF0C\u663E\u793A\u8F93\u5165\u6846 (\u4EA4\u7531renderPreview\u5904\u7406\uFF0C\u6216\u8005\u5728\u8FD9\u91CC\u4E5F\u53EF\u4EE5\u89E6\u53D1)
+      const proxyContainer = document.getElementById('proxy-config-container');
+      if(proxyContainer) {
+          proxyContainer.style.display = 'block';
+          // \u586B\u5145\u5F53\u524D\u8F93\u5165\u6846\uFF08\u5982\u679C\u6709\u503C\uFF09
+          if(customBaseUrl) {
+              document.getElementById('custom-base-url').value = customBaseUrl;
+          }
+      }
+      
+      throw error; // \u629B\u51FA\u9519\u8BEF\uFF0C\u4EE5\u4FBF\u8C03\u7528\u8005\u53EF\u4EE5\u5904\u7406
+    });
+}
+
+function getDockerVersion() {
+  const url = "https://img.shields.io/docker/v/logvar/danmu-api?sort=semver";
+
+  fetch(url)
+    .then(response => response.text())
+    .then(svgContent => {
+      // \u4F7F\u7528\u6B63\u5219\u8868\u8FBE\u5F0F\u4ECE SVG \u4E2D\u63D0\u53D6\u7248\u672C\u53F7
+      const versionMatch = svgContent.match(/version<\\/text><text.*?>(v[\\d\\.]+)/);
+
+      if (versionMatch && versionMatch[1]) {
+        console.log("Version:", versionMatch[1]);
+        const latestVersionElement = document.getElementById('latest-version');
+        if (latestVersionElement) {
+          latestVersionElement.textContent = versionMatch[1];
+        }
+      } else {
+        console.log("Version not found");
+      }
+    })
+    .catch(error => {
+      console.error("Error fetching the SVG:", error);
+    });
+}
+
+// \u5207\u6362\u5BFC\u822A
+function switchSection(section, event = null) {
+    // \u70B9\u51FB\u5DF2\u6FC0\u6D3B\u7684"\u914D\u7F6E\u9884\u89C8"\u65F6\u8FD4\u56DE\u603B\u89C8
+    if (section === 'preview' && document.getElementById('preview-section').classList.contains('active')) {
+        if (typeof resetToPreviewOverview === 'function') resetToPreviewOverview();
+        return;
+    }
+
+    // \u68C0\u67E5\u662F\u5426\u5C1D\u8BD5\u8BBF\u95EE\u53D7token\u4FDD\u62A4\u7684section\uFF08\u65E5\u5FD7\u67E5\u770B\u3001\u63A5\u53E3\u8C03\u8BD5\u3001\u63A8\u9001\u5F39\u5E55\u3001\u8BF7\u6C42\u8BB0\u5F55\u3001\u7CFB\u7EDF\u914D\u7F6E\u9700\u8981token\u8BBF\u95EE\uFF09
+    if (section === 'logs' || section === 'api' || section === 'env' || section === 'push' || section === 'request-records' || section === 'local-danmu') {
+        let _reverseProxy = customBaseUrl; // \u4F7F\u7528\u5168\u5C40\u914D\u7F6E
+
+        // \u83B7\u53D6URL\u8DEF\u5F84\u5E76\u63D0\u53D6token
+        let urlPath = window.location.pathname;
+        if(_reverseProxy) {
+            // \u4E25\u8C28\u5730\u79FB\u9664BaseUrl\u4E2D\u7684path\u90E8\u5206
+            try {
+                // \u5982\u679C_reverseProxy\u5305\u542B\u5B8C\u6574URL\uFF0C\u63D0\u53D6pathname
+                // \u5982\u679C\u53EA\u662F\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u76F4\u63A5\u4F7F\u7528
+                let proxyPath = _reverseProxy.startsWith('http') 
+                    ? new URL(_reverseProxy).pathname 
+                    : _reverseProxy;
+                
+                // \u786E\u4FDD\u79FB\u9664\u5C3E\u90E8\u659C\u6760\uFF0C\u9632\u6B62\u5339\u914D\u5931\u8D25
+                if (proxyPath.endsWith('/')) {
+                    proxyPath = proxyPath.slice(0, -1);
+                }
+                
+                if(proxyPath && urlPath.startsWith(proxyPath)) {
+                    urlPath = urlPath.substring(proxyPath.length);
+                }
+            } catch(e) {
+                console.error("\u89E3\u6790\u53CD\u4EE3\u8DEF\u5F84\u5931\u8D25", e);
+            }
+        }
+        
+        const pathParts = urlPath.split('/').filter(part => part !== '');
+        const urlToken = pathParts.length > 0 ? pathParts[0] : '';
+        
+        // \u68C0\u67E5URL\u4E2D\u662F\u5426\u6709token
+        if (!urlToken && originalToken !== "87654321") {
+            // \u63D0\u793A\u7528\u6237\u9700\u8981\u5728URL\u4E2D\u914D\u7F6ETOKEN
+            setTimeout(() => {
+                // \u83B7\u53D6\u5F53\u524D\u9875\u9762\u7684\u534F\u8BAE\u3001\u4E3B\u673A\u548C\u7AEF\u53E3
+                const protocol = window.location.protocol;
+                const host = window.location.host;
+                
+                // \u6784\u9020\u663E\u793A\u7684BaseUrl\uFF0C\u786E\u4FDD\u662F\u7EDD\u5BF9\u8DEF\u5F84
+                let displayBase;
+                if (_reverseProxy) {
+                    displayBase = _reverseProxy.startsWith('http') 
+                        ? _reverseProxy 
+                        : (protocol + '//' + host + _reverseProxy);
+                } else {
+                    displayBase = protocol + '//' + host;
+                }
+                
+                if (displayBase.endsWith('/')) {
+                    displayBase = displayBase.slice(0, -1);
+                }
+                
+                // \u6839\u636Esection\u7C7B\u578B\u663E\u793A\u4E0D\u540C\u7684token\u63D0\u793A
+                const tokenType = section === 'env' ? 'ADMIN_TOKEN' : 'TOKEN';
+                customAlert('\u8BF7\u5728URL\u4E2D\u914D\u7F6E\u76F8\u5E94\u7684' + tokenType + '\u4EE5\u8BBF\u95EE\u6B64\u529F\u80FD\uFF01\\n\\n\u8BBF\u95EE\u65B9\u5F0F\uFF1A' + displayBase + '/{' + tokenType + '}');
+            }, 100);
+            return;
+        }
+        
+        // \u5982\u679C\u662F\u7CFB\u7EDF\u914D\u7F6E\u9875\u9762\uFF0C\u8FD8\u9700\u8981\u68C0\u67E5\u662F\u5426\u914D\u7F6E\u4E86ADMIN_TOKEN\u4E14URL\u4E2D\u7684token\u7B49\u4E8EcurrentAdminToken
+        if (section === 'env') {
+            // \u68C0\u67E5\u90E8\u7F72\u5E73\u53F0\u914D\u7F6E
+            checkDeployPlatformConfig().then(result => {
+                if (!result.success) {
+                    // \u5982\u679C\u914D\u7F6E\u68C0\u67E5\u4E0D\u901A\u8FC7\uFF0C\u53EA\u663E\u793A\u63D0\u793A\uFF0C\u4E0D\u5207\u6362\u9875\u9762
+                    setTimeout(() => {
+                        customAlert(result.message);
+                    }, 100);
+                } else {
+                    // \u5982\u679C\u914D\u7F6E\u68C0\u67E5\u901A\u8FC7\uFF0C\u624D\u5207\u6362\u5230env\u9875\u9762
+                    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+                    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+
+                    document.getElementById(\`\${section}-section\`).classList.add('active');
+                    // \u5728\u5F02\u6B65\u56DE\u8C03\u4E2D\u4F7F\u7528\u4F20\u5165\u7684event\u53C2\u6570\u6765\u8BBE\u7F6E\u6309\u94AE\u7684active\u72B6\u6001
+                    if (event && event.target) {
+                        event.target.classList.add('active');
+                    }
+
+                    addLog(\`\u5207\u6362\u5230\${section === 'env' ? '\u73AF\u5883\u53D8\u91CF' : section === 'preview' ? '\u914D\u7F6E\u9884\u89C8' : section === 'logs' ? '\u65E5\u5FD7\u67E5\u770B' : section === 'push' ? '\u63A8\u9001\u5F39\u5E55' : section === 'request-records' ? '\u8BF7\u6C42\u8BB0\u5F55' : '\u63A5\u53E3\u8C03\u8BD5'}\u6A21\u5757\`, 'info');
+                }
+            });
+        } else {
+            // \u5BF9\u4E8E\u65E5\u5FD7\u67E5\u770B\u3001\u63A5\u53E3\u8C03\u8BD5\u548C\u63A8\u9001\u5F39\u5E55\u9875\u9762\uFF0C\u53EA\u8981URL\u4E2D\u6709token\u5C31\u53EF\u4EE5\u8BBF\u95EE
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+
+            document.getElementById(\`\${section}-section\`).classList.add('active');
+            if (event && event.target) {
+                event.target.classList.add('active');
+            }
+
+            addLog(\`\u5207\u6362\u5230\${section === 'env' ? '\u73AF\u5883\u53D8\u91CF' : section === 'preview' ? '\u914D\u7F6E\u9884\u89C8' : section === 'logs' ? '\u65E5\u5FD7\u67E5\u770B' : section === 'push' ? '\u63A8\u9001\u5F39\u5E55' : section === 'request-records' ? '\u8BF7\u6C42\u8BB0\u5F55' : '\u63A5\u53E3\u8C03\u8BD5'}\u6A21\u5757\`, 'info');
+            
+            // \u5982\u679C\u5207\u6362\u5230\u65E5\u5FD7\u67E5\u770B\u9875\u9762\uFF0C\u5219\u7ACB\u5373\u5237\u65B0\u65E5\u5FD7
+            if (section === 'logs') {
+                if (typeof fetchRealLogs === 'function') {
+                    fetchRealLogs();
+                }
+            }
+            // \u5982\u679C\u5207\u6362\u5230\u8BF7\u6C42\u8BB0\u5F55\u9875\u9762\uFF0C\u5219\u7ACB\u5373\u5237\u65B0\u8BB0\u5F55
+            if (section === 'request-records') {
+                if (typeof renderRequestRecords === 'function') {
+                    renderRequestRecords();
+                }
+            }
+        }
+    } else {
+        // \u5BF9\u4E8E\u975E\u53D7\u4FDD\u62A4\u9875\u9762\uFF08\u5982\u914D\u7F6E\u9884\u89C8\uFF09\uFF0C\u6B63\u5E38\u5207\u6362
+        document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+
+        document.getElementById(\`\${section}-section\`).classList.add('active');
+        if (event && event.target) {
+            event.target.classList.add('active');
+        }
+
+        addLog(\`\u5207\u6362\u5230\${section === 'env' ? '\u73AF\u5883\u53D8\u91CF' : section === 'preview' ? '\u914D\u7F6E\u9884\u89C8' : section === 'logs' ? '\u65E5\u5FD7\u67E5\u770B' : section === 'push' ? '\u63A8\u9001\u5F39\u5E55' : '\u63A5\u53E3\u8C03\u8BD5'}\u6A21\u5757\`, 'info');
+    }
+}
+
+// \u5207\u6362\u7C7B\u522B
+function switchCategory(category) {
+    currentCategory = category;
+    clearEnvSearch(false);
+    renderEnvList();
+}
+
+let modalPageScrollTop = 0;
+
+function lockPageScroll() {
+    if (document.body.classList.contains('modal-open')) {
+        return;
+    }
+
+    modalPageScrollTop = window.scrollY || document.documentElement.scrollTop;
+    document.documentElement.classList.add('modal-open');
+    document.body.classList.add('modal-open');
+    document.body.style.top = '-' + modalPageScrollTop + 'px';
+}
+
+function unlockPageScroll() {
+    if (!document.body.classList.contains('modal-open')) {
+        return;
+    }
+
+    document.documentElement.classList.remove('modal-open');
+    document.body.classList.remove('modal-open');
+    document.body.style.top = '';
+    window.scrollTo(0, modalPageScrollTop);
+}
+
+// \u5173\u95ED\u6A21\u6001\u6846
+function closeModal() {
+    if (typeof cleanupSelectedTagsTouchDrag === 'function') cleanupSelectedTagsTouchDrag();
+    if (typeof handleStagingTouchCancel === 'function') handleStagingTouchCancel();
+
+    var modal = document.getElementById('env-modal');
+    modal.classList.add('closing');
+    setTimeout(function() {
+        modal.classList.remove('active');
+        modal.classList.remove('closing');
+        unlockPageScroll();
+    }, 220);
+    editingKey = null;
+    editingCategory = null;
+    // \u91CD\u7F6E\u8868\u5355\u5B57\u6BB5\u72B6\u6001
+    editingKeyName = '';
+    editingType = 'text';
+}
+
+// \u9875\u9762\u52A0\u8F7D\u5B8C\u6210\u540E\u521D\u59CB\u5316\u65F6\u83B7\u53D6\u4E00\u6B21\u65E5\u5FD7
+async function init() {
+    try {
+        await updateApiEndpoint(); // \u7B49\u5F85API\u7AEF\u70B9\u66F4\u65B0\u5B8C\u6210
+        getDockerVersion();
+        // \u4ECEAPI\u83B7\u53D6\u914D\u7F6E\u4FE1\u606F\uFF0C\u5305\u62EC\u68C0\u67E5\u662F\u5426\u6709admin token
+        const config = await fetchAndSetConfig();
+
+        // \u8BBE\u7F6E\u9ED8\u8BA4\u63A8\u9001\u5730\u5740
+        setDefaultPushUrl(config);
+
+        // \u68C0\u67E5\u5E76\u5904\u7406\u7BA1\u7406\u5458\u4EE4\u724C
+        checkAndHandleAdminToken();
+        
+        loadEnvVariables(); // \u4ECEAPI\u52A0\u8F7D\u771F\u5B9E\u73AF\u5883\u53D8\u91CF\u6570\u636E
+        renderEnvList();
+        renderPreview();
+        addLog('\u7CFB\u7EDF\u521D\u59CB\u5316\u5B8C\u6210', 'success');
+        // \u83B7\u53D6\u771F\u5B9E\u65E5\u5FD7\u6570\u636E
+        fetchRealLogs();
+        
+        // \u521D\u59CB\u5316\u63A8\u9001\u5F39\u5E55\u754C\u9762
+        if (typeof initPushDanmuInterface === 'function') {
+            initPushDanmuInterface();
+        }
+        
+        // \u521D\u59CB\u5316\u63A5\u53E3\u8C03\u8BD5\u754C\u9762
+        if (typeof initApiTestInterface === 'function') {
+            initApiTestInterface();
+        }
+        
+    } catch (error) {
+        console.error('\u521D\u59CB\u5316\u5931\u8D25:', error);
+        addLog('\u7CFB\u7EDF\u521D\u59CB\u5316\u5931\u8D25: ' + error.message, 'error');
+        
+        // \u786E\u4FDD\u53CD\u4EE3\u914D\u7F6E\u6846\u663E\u793A
+        const proxyContainer = document.getElementById('proxy-config-container');
+        if(proxyContainer) {
+            proxyContainer.style.display = 'block';
+            if(customBaseUrl) {
+                document.getElementById('custom-base-url').value = customBaseUrl;
+            }
+        }
+        
+        // \u5373\u4F7F\u521D\u59CB\u5316\u5931\u8D25\uFF0C\u4E5F\u8981\u5C1D\u8BD5\u83B7\u53D6\u65E5\u5FD7
+        fetchRealLogs();
+    }
+}
+
+// \u590D\u5236API\u7AEF\u70B9\u5230\u526A\u8D34\u677F
+function copyApiEndpoint() {
+    var apiEndpointElement = document.getElementById('api-endpoint');
+    if (!apiEndpointElement) return;
+    var apiEndpoint = apiEndpointElement.textContent.trim();
+    if (!apiEndpoint || apiEndpoint === '\u52A0\u8F7D\u4E2D...') return;
+
+    var done = function() {
+        var originalText = apiEndpointElement.textContent;
+        apiEndpointElement.textContent = '\u5DF2\u590D\u5236!';
+        apiEndpointElement.style.color = '#ff6b6b';
+        setTimeout(function() {
+            apiEndpointElement.textContent = originalText;
+            apiEndpointElement.style.color = '#4CAF50';
+        }, 2000);
+        addLog('API\u7AEF\u70B9\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F: ' + apiEndpoint, 'success');
+    };
+
+    // \u4E3B\u65B9\u6848\uFF1AClipboard API (\u9700 HTTPS)
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(apiEndpoint).then(done).catch(function(err) {
+            // HTTPS \u4E0B\u4ECD\u5931\u8D25\u5219\u4F7F\u7528\u5907\u7528\u65B9\u6848
+            fallbackCopy(apiEndpoint, done);
+        });
+    } else {
+        // HTTP \u73AF\u5883\u4E0B\u7684\u5907\u7528\u65B9\u6848
+        fallbackCopy(apiEndpoint, done);
+    }
+}
+
+function fallbackCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try {
+        document.execCommand('copy');
+        if (done) done();
+    } catch(e) {
+        customAlert('\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u590D\u5236\uFF1A' + text);
+    }
+    document.body.removeChild(ta);
+}
+
+function escapeHtml(text) {
+    // \u5982\u679C\u662F null \u6216 undefined\uFF0C\u8FD4\u56DE\u7A7A\u5B57\u7B26\u4E32
+    if (text === null || text === undefined) {
+        return '';
+    }
+    
+    // \u5C06\u975E\u5B57\u7B26\u4E32\u503C\u8F6C\u6362\u4E3A\u5B57\u7B26\u4E32
+    const str = String(text);
+    
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    };
+    return str.replace(/[&<>"']/g, m => map[m]);
+}
+
+
+// \u9875\u9762\u52A0\u8F7D\u5B8C\u6210\u540E\u521D\u59CB\u5316
+init();
+
+// \u660E\u6697\u6A21\u5F0F\u5207\u6362
+function toggleColorScheme() {
+    const currentScheme = document.body.dataset.colorScheme || 'light';
+    transitionToColorScheme(currentScheme === 'dark' ? 'light' : 'dark');
+}
+
+/** \u5F00\u5173\u505A\u6CD5\uFF1A\u5148\u653E\u5927\uFF0C\u7B49\u653E\u5927\u8FC7\u6E21\u7ED3\u675F\u518D\u622A\u53D6\u5FEB\u7167\uFF0C\u8FC7\u6E21\u7ED3\u675F\u540E\u7F29\u5C0F\uFF08\u65F6\u957F\u4E0E\u6837\u5F0F\u8868\u7684 transform \u8FC7\u6E21\u4E00\u81F4\uFF09 */
+const SCHEME_SWITCH_SCALE_MS = 220;
+
+/**
+ * \u4EE5\u5F00\u5173\u4E3A\u5706\u5FC3\u5C55\u5F00\u5706\u5F62\u88C1\u526A\uFF0C\u628A\u9875\u9762\u8FC7\u6E21\u5230\u6307\u5B9A\u660E\u6697\u6A21\u5F0F
+ * @param {string} scheme - \u76EE\u6807\u6A21\u5F0F\uFF08light / dark\uFF09
+ * @param {boolean} persist - \u662F\u5426\u4FDD\u5B58\u4E3A\u624B\u52A8\u504F\u597D\uFF1B\u8DDF\u968F\u7CFB\u7EDF\u65F6\u4F20\u5165 false
+ */
+let isSchemeSwitching = false;
+
+function transitionToColorScheme(scheme, persist = true) {
+    const btn = document.getElementById('theme-scheme-toggle');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!document.startViewTransition || !btn || reducedMotion) {
+        applyColorScheme(scheme, persist);
+        return;
+    }
+    // \u4E0A\u4E00\u6B21\u5207\u6362\u672A\u7ED3\u675F\u65F6\u5FFD\u7565\u65B0\u8BF7\u6C42\uFF0C\u907F\u514D\u4E24\u4E2A\u89C6\u56FE\u8FC7\u6E21\u51E0\u4E4E\u540C\u65F6\u542F\u52A8
+    if (isSchemeSwitching) return;
+    isSchemeSwitching = true;
+    btn.classList.add('is-scheme-switching');
+    setTimeout(function () { runSchemeTransition(scheme, persist, btn); }, SCHEME_SWITCH_SCALE_MS);
+}
+
+/**
+ * \u6267\u884C\u5706\u5F62\u88C1\u526A\u8FC7\u6E21\uFF0C\u7ED3\u675F\u540E\u628A\u5F00\u5173\u6062\u590D\u539F\u5C3A\u5BF8
+ * @param {string} scheme - \u76EE\u6807\u6A21\u5F0F\uFF08light / dark\uFF09
+ * @param {boolean} persist - \u662F\u5426\u4FDD\u5B58\u4E3A\u624B\u52A8\u504F\u597D
+ * @param {HTMLElement} btn - \u660E\u6697\u5F00\u5173\u6309\u94AE
+ */
+function runSchemeTransition(scheme, persist, btn) {
+    // \u4EE5\u5F00\u5173\u4E2D\u5FC3\u4E3A\u5706\u5FC3\u3001\u5230\u6700\u8FDC\u89D2\u7684\u8DDD\u79BB\u4E3A\u534A\u5F84\u5C55\u5F00\u5706\u5F62\u88C1\u526A
+    const rect = btn.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const radius = Math.hypot(
+        Math.max(centerX, window.innerWidth - centerX),
+        Math.max(centerY, window.innerHeight - centerY),
+    );
+    let transition;
+    try {
+        transition = document.startViewTransition(function () { applyColorScheme(scheme, persist); });
+    } catch (error) {
+        // \u89C6\u56FE\u8FC7\u6E21\u672A\u80FD\u542F\u52A8\u65F6\u76F4\u63A5\u5E94\u7528\u4E3B\u9898\uFF0C\u5E76\u89E3\u9664\u5360\u7528\uFF0C\u907F\u514D\u540E\u7EED\u5207\u6362\u4E00\u76F4\u88AB\u5FFD\u7565
+        applyColorScheme(scheme, persist);
+        finishSchemeSwitch(btn);
+        return;
+    }
+    transition.ready.then(function () {
+        document.documentElement.animate(
+            {
+                clipPath: [
+                    'circle(0px at ' + centerX + 'px ' + centerY + 'px)',
+                    'circle(' + radius + 'px at ' + centerX + 'px ' + centerY + 'px)',
+                ],
+            },
+            { duration: 600, easing: 'ease-out', pseudoElement: '::view-transition-new(root)' },
+        );
+    }).catch(function () { /* \u8FC7\u6E21\u88AB\u4E2D\u65AD\u65F6\u65E0\u9700\u5904\u7406\uFF0C\u4E3B\u9898\u5DF2\u5E94\u7528 */ });
+    transition.finished.finally(function () { finishSchemeSwitch(btn); });
+}
+
+/**
+ * \u7ED3\u675F\u4E00\u6B21\u5207\u6362\uFF1A\u6062\u590D\u5F00\u5173\u5C3A\u5BF8\u5E76\u89E3\u9664\u5360\u7528
+ * @param {HTMLElement} btn - \u660E\u6697\u5F00\u5173\u6309\u94AE
+ */
+function finishSchemeSwitch(btn) {
+    btn.classList.remove('is-scheme-switching');
+    isSchemeSwitching = false;
+}
+
+// ===== \u660E\u6697\u6A21\u5F0F\u5207\u6362 =====
+
+/** \u5E94\u7528\u660E\u6697\u6A21\u5F0F\uFF1B\u5207\u6362\u671F\u95F4\u5173\u95ED\u5143\u7D20\u81EA\u8EAB\u7684\u989C\u8272\u8FC7\u6E21\uFF0C\u907F\u514D\u89C6\u56FE\u5FEB\u7167\u6355\u83B7\u4E2D\u95F4\u6001\u3002persist \u4E3A false \u65F6\u4E0D\u5199\u5165\u624B\u52A8\u504F\u597D */
+function applyColorScheme(scheme, persist = true) {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    document.body.dataset.colorScheme = scheme;
+    root.dataset.colorScheme = scheme;
+    if (persist) storeColorScheme(scheme);
+    updateColorSchemeToggle();
+    requestAnimationFrame(function () { root.classList.remove('theme-switching'); });
+}
+
+function updateColorSchemeToggle() {
+    const btn = document.getElementById('theme-scheme-toggle');
+    if (!btn) return;
+    const scheme = document.body.dataset.colorScheme || 'light';
+    btn.title = scheme === 'dark' ? '\u5207\u6362\u6D45\u8272\u6A21\u5F0F' : '\u5207\u6362\u6697\u8272\u6A21\u5F0F';
+    btn.setAttribute('aria-pressed', String(scheme === 'dark'));
+}
+
+// ===== \u80CC\u666F\u5F39\u5E55\u8BCD\u5E93 =====
+const DANMAKU_DICT = [
+    // \u5E38\u89C4\u6D41\u884C\u8BED\u7B49
+    '\u5F39\u5E55', 'Danmaku', 'Bullet Chat', 'Barrage', 'Comment', '\u30B3\u30E1\u30F3\u30C8', '\u30D0\u30EC\u30C3\u30C8\u30C1\u30E3\u30C3\u30C8', '\u5E55\u5F39', '\u5F39\u5E55\u5F15\u64CE\u8FD0\u884C\u4E2D', '\u5F48\u5E55 API \u5DF2\u5C31\u7EEA', '\u5F39\u5E55\u966A\u4F60\u770B', '\u6709\u5F39\u5E55\u624D\u6709\u6C1B\u56F4~', '\u5F39\u5E55\u5373\u6B63\u4E49', '\u8BF7\u5408\u7406\u4F7F\u7528', '\u516C\u76CA\u670D\u52A1\u8BF7\u9002\u5F53\u8C03\u9AD8\u7F13\u5B58\u907F\u514D\u6EE5\u7528', '\u611F\u8C22\u5927\u4F6C', 'PR \u6B22\u8FCE', 'Star \u4E00\u4E0B', 'LogVar', 'LogVar\u53EF\u80FD\u4F1A\u5012\u95ED\u4F46\u7EDD\u5BF9\u4E0D\u4F1A\u53D8\u8D28', '(\u2267\u25BD\u2266)', '(\uFF89\u25D5\u30EE\u25D5)\uFF89*:\uFF65\uFF9F\u2727', '\u03A3(\xB0\u25B3\xB0|||)\uFE34', '\u0669(\u25D5\u203F
